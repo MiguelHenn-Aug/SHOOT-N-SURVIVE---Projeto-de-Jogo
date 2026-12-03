@@ -4,18 +4,64 @@ class Player {
                 this.y = y;
                 this.radius = 15 * GAME_SCALE_FACTOR; // Increased by 50%
                 this.color = color; // Base ship color
-                this.speed = 3.5; // Slightly higher speed
+                this.speed = 5; // Base movement speed increased to 5
                 this.maxSpeed = 12; // Higher max speed
                 this.health = 100;
-                this.maxHealth = 100;
-                this.damage = 19; // Initial damage changed to 19
+                this.maxHealth = 100; // Fixed maximum health, does not increase with level
+                this.damage = 20; // Initial damage base is 20
                 this.projectileCount = 1;
+                this.ammo = 15;
+                this.maxAmmo = 15;
+                this.ammoRegenTimer = 0;
                 this.level = 1;
                 this.exp = 0;
-                this.expNeeded = 10;
+                this.expNeeded = 8;
+                this.extraExpBonus = 0;
                 this.controls = controls;
                 this.lastShot = 0;
-                this.shotInterval = 770; // Initial fire rate set to ~1.3 shots per second
+                this.shotInterval = 588; // Initial fire rate set to ~1.7 shots per second
+
+                this.activeGadget = null;
+                this.gadgetLevels = {
+                    impulse: 1,
+                    repair: 1,
+                    asteroid_belt: 1,
+                    temporal_dilator: 1
+                };
+                this.gadgetUpgradeChoices = {
+                    impulse: {},
+                    repair: {},
+                    asteroid_belt: {},
+                    temporal_dilator: {}
+                };
+                this.gadgetLastUsed = {};
+                this.gadgetCooldowns = {};
+                this.gadgetState = {
+                    immuneShieldActive: false,
+                    impulseDashing: false,
+                    impulseEndTime: 0,
+                    impulseDashSpeed: 0,
+                    impulseDashAngle: 0,
+                    impulseDashDistanceRemaining: 0,
+                    impulseSpeedBoostActive: false,
+                    impulseSpeedBoostEndTime: 0,
+                    impulseSpeedBoostMultiplier: 1,
+                    impulseShieldActive: false,
+                    impulseShieldEndTime: 0,
+                    repairShieldActive: false,
+                    repairShieldEndTime: 0,
+                    repairShieldUsed: false,
+                    repairPulseActive: false,
+                    repairPulseEndTime: 0,
+                    repairRegenTimer: 0,
+                    repairRegenInterval: 5000,
+                    repairRegenAmount: 1,
+                    repairDamageReduction: false,
+                    repairDamageReductionEndTime: 0,
+                    asteroidActive: false,
+                    temporalDilatorActive: false,
+                    temporalDilatorEndTime: 0
+                };
 
                 this.invincible = false;
                 this.invincibleTimer = 0;
@@ -50,6 +96,7 @@ class Player {
                     venom: 0,
                     ricochet_bullets: 0,
                     speedy_trigger: 0,
+                    potencializador: 0,
                     bomb_shots: 0,
                     clone_shots: 0,
                 };
@@ -63,18 +110,22 @@ class Player {
                 this.trailEnabled = false;
                 this.trailDuration = 0;
                 this.trailDamage = 0;
+                // Counter to apply enhanced venom shot every 5th basic shot
+                this.venomShotCounter = 0;
 
                 // Projectile attribute level (for Max.Lvl)
                 // Removed to allow +1 PROJECTILE to be chosen infinitely
                 // this.projectileUpgradeLevel = 0; 
                 
                 this.specialAbilities = {
-                    push: { level: 0, timer: 0, interval: 5000 + 1000, originalInterval: 5000 + 1000, active: false, duration: 1200, baseRadius: (120 * 2) * 0.325, damageInterval: 180, lastDamageTime: 0, maxLevel: 10, description: 'Cria uma Área em volta do Atirador que causa Dano e empurra os Inimigos.' }, // maxLevel 10 // PUSH: Increased by 20%
-                    plasma_explosion: { level: 0, timer: 0, interval: 3500 + 1000, originalInterval: 3500 + 1000, projectileCount: 1, baseRadius: 70 * 2, baseDuration: 3500, damageInterval: 500, lastDamageTime: 0, maxLevel: 10, description: 'Lança um Projétil que explode ao atingir um Inimigo, deixando a Área em chamas.' }, // maxLevel 10
-                    letal_shot: { level: 0, timer: 0, interval: 3800 + 1000, originalInterval: 3800 + 1000, sizeMultiplier: 1, maxLevel: 10, description: 'Lança um Projétil poderoso que perfura Inimigos atingidos.' }, // maxLevel 10
-                    zap: { level: 0, timer: 0, interval: 4000 + 1000, originalInterval: 4000 + 1000, maxTargets: 0, maxLevel: 10, description: 'Dispara um raio instável que salta entre vários Inimigos, atingindo até 3 com dano concentrado.' }, // maxTargets starts at 0 (adjusted to 3 in applySpecialUpgrade), maxLevel 10
-                    tactic_boomerang: { level: 0, timer: 0, interval: 4500 + 1000, originalInterval: 4500 + 1000, projectileCount: 0, baseDistance: 300, maxLevel: 10, description: 'Lança um projétil pixelado que segue, retorna e perfura Inimigos no caminho de volta.' }, // projectileCount starts at 0, maxLevel 10
-                    tornado_grenade: { level: 0, timer: 0, interval: 5500 + 1000, originalInterval: 5500 + 1000, duration: 3500, originalDuration: 3500, baseRadius: (50 * 2) * 1.5, damageInterval: 180, lastDamageTime: 0, maxLevel: 10, description: 'Invoca um tornado em pixel art que danifica inimigos ao longo do tempo e os puxa para o centro.' } // maxLevel 10
+                    push: { level: 0, timer: 0, interval: 4800, originalInterval: 4800, active: false, duration: 1200, baseRadius: (120 * 2) * 0.325, damageInterval: 180, lastDamageTime: 0, maxLevel: 10, description: 'Cria uma barreira de energia que captura inimigos e os liberta apenas ao desaparecer. Cada nível aumenta o alcance para agarrar inimigos mais distantes.' }, // maxLevel 10
+                    plasma_explosion: { level: 0, timer: 0, interval: 4400, originalInterval: 4400, projectileCount: 1, baseRadius: 70 * 2, baseDuration: 3500, damageInterval: 500, lastDamageTime: 0, maxLevel: 10, description: 'Lança um projétil que explode ao atingir um inimigo e deixa uma área em chamas.' }, // maxLevel 10
+                    letal_shot: { level: 0, timer: 0, interval: 4200, originalInterval: 4200, sizeMultiplier: 1, maxLevel: 10, description: 'Dispara um projétil perfurante que atravessa inimigos e causa grande dano concentrado.' }, // maxLevel 10
+                    zap: { level: 0, timer: 0, interval: 3300, originalInterval: 3300, maxTargets: 0, maxLevel: 10, description: 'Libera um raio que ricocheteia entre vários inimigos, atingindo vários alvos em cadeia.' }, // maxTargets starts at 0 (adjusted to 3 in applySpecialUpgrade), maxLevel 10
+                    tactic_boomerang: { level: 0, timer: 0, interval: 4200, originalInterval: 4200, projectileCount: 0, baseDistance: 300, lastReturnTime: 0, waitingForReturn: false, maxLevel: 10, description: 'Lança bumerangues que retornam ao jogador. Cada nível adiciona bumerangues extras.' }, // projectileCount starts at 0, maxLevel 10
+                    tornado_grenade: { level: 0, timer: 0, interval: 6600, originalInterval: 6600, duration: 3500, originalDuration: 3500, baseRadius: (50 * 2) * 1.5 * 1.10, damageInterval: 1000, lastDamageTime: 0, maxLevel: 10, areaScale: 1, description: 'Arremessa uma granada que cria um vórtice de energia, puxando inimigos e causando dano ao longo do tempo.' }, // maxLevel 10
+                    gravitational_orb: { level: 0, timer: 0, orbitDuration: 4000, restDuration: 3000, interval: 4000 + 3000, originalInterval: 4000 + 3000, orbitRadius: 210, angularVelocity: 0.003, damageInterval: 500, lastDamageTime: 0, maxLevel: 10, originalShotInterval: 1000, description: 'Cria um ORBE gravitacional que orbita o jogador, puxando e danificando inimigos próximos.' },
+                    laser_slash: { level: 0, timer: 0, interval: 3000, originalInterval: 3000, range: 252, arcWidth: Math.PI / 2, damageInterval: 50, originalDamageInterval: 50, lastDamageTime: 0, maxLevel: 10, description: 'Desliza uma lâmina de energia à frente em um arco, cortando inimigos e abrindo espaço.' } // maxLevel 10
                 };
                 this.cooldownsHalved = false;
                 this.kills = 0;
@@ -89,6 +140,13 @@ class Player {
                 // For sequential boomerang launches
                 this.boomerangLaunchQueue = [];
                 this.lastBoomerangLaunchTime = 0;
+                this.lastBoomerangReturnTime = 0;
+                this.speedyTriggerBonusShotsPerSec = 0;
+                this.speedyTriggerLastHitTime = 0;
+                this.speedyTriggerMoveBonusPercent = 0;
+                this.speedyTriggerLastAttackTime = 0;
+                this.potentializadorBonusDamage = 0;
+                this.potentializadorUnlockedAbilityIds = {};
 
                 // ZAP animation properties
                 this.zapAnimationScale = 1;
@@ -122,6 +180,12 @@ class Player {
                 if (this.specialAbilities.letal_shot) {
                     this.specialAbilities.letal_shot.damage = calculateSpecialAbilityDamage(this, 'letal_shot');
                 }
+                if (this.specialAbilities.gravitational_orb) {
+                    this.specialAbilities.gravitational_orb.damage = calculateSpecialAbilityDamage(this, 'gravitational_orb');
+                }
+                if (this.specialAbilities.laser_slash) {
+                    this.specialAbilities.laser_slash.damage = calculateSpecialAbilityDamage(this, 'laser_slash');
+                }
                 
                 // Update trail damage based on player's current damage
                 this.trailDamage = calculateSpecialAbilityDamage(this, 'venom_trail');
@@ -134,6 +198,9 @@ class Player {
                 // Applies movement and shot speed increase from the +SPEED attribute
                 let currentSpeed = this.speed;
                 let currentShotInterval = this.shotInterval;
+                const speedyTriggerMoveBonus = (this.legendaryAbilitiesLevels && this.legendaryAbilitiesLevels.speedy_trigger > 0)
+                    ? (this.speedyTriggerMoveBonusPercent || 0)
+                    : 0;
                 // 'projectileUpgradeLevel' is used for +Projectiles, the speed bonus is a separate basic attribute.
                 // The +SPEED attribute does not have its own 'Level' associated with `projectileUpgradeLevel`.
                 // The speed logic should be applied via `applyBasicUpgrade` and directly change `speed` and `shotInterval`.
@@ -144,6 +211,7 @@ class Player {
                 if (this.status.slowed) {
                     currentSpeed *= this.status.slowFactor;
                 }
+                currentSpeed *= 1 + speedyTriggerMoveBonus;
 
                 if (this.status.pushVelocityX || this.status.pushVelocityY) {
                     this.x += this.status.pushVelocityX;
@@ -165,6 +233,18 @@ class Player {
                 if (moveX !== 0 && moveY !== 0) {
                     moveX *= 0.7071; // Normalize diagonal speed
                     moveY *= 0.7071;
+                }
+
+                if (this.gadgetState.impulseDashing) {
+                    const dashSpeed = this.gadgetState.impulseDashSpeed || (currentSpeed * 2.8);
+                    const dashAngle = this.gadgetState.impulseDashAngle != null ? this.gadgetState.impulseDashAngle : Math.atan2(moveY, moveX);
+                    moveX = Math.cos(dashAngle) * dashSpeed;
+                    moveY = Math.sin(dashAngle) * dashSpeed;
+                } else if (this.gadgetState.impulseSpeedBoostActive) {
+                    currentSpeed *= this.gadgetState.impulseSpeedBoostMultiplier || 1.25;
+                } else if (this.gadgetState.temporalDilatorActive && this.gadgetUpgradeChoices.temporal_dilator?.speedBoost) {
+                    // 75% faster movement during temporal dilator effect with speed boost upgrade
+                    currentSpeed *= 1.75;
                 }
 
                 this.x += moveX;
@@ -195,18 +275,27 @@ class Player {
 
                 const now = Date.now();
 
-                // Auto-fire: automatically shoot toward the closest enemy
-                if (now - this.lastShot > currentShotInterval) {
-                    let targetEnemy = findClosestEnemy(this);
-                    let baseAngle;
-                    if (targetEnemy) {
-                        baseAngle = Math.atan2(targetEnemy.y - this.y, targetEnemy.x - this.x);
-                    } else {
-                        baseAngle = Math.random() * Math.PI * 2; // Shoots randomly if no target
+                if (this.legendaryAbilitiesLevels && this.legendaryAbilitiesLevels.speedy_trigger > 0) {
+                    if (this.speedyTriggerLastAttackTime && now - this.speedyTriggerLastAttackTime > 3000) {
+                        this.speedyTriggerBonusShotsPerSec = 0;
+                        this.speedyTriggerLastHitTime = 0;
+                        this.speedyTriggerMoveBonusPercent = 0;
+                        this.speedyTriggerLastAttackTime = 0;
                     }
-                    fireBasicProjectiles(this, baseAngle);
-                    this.lastShot = now;
-                    this.weaponAnimationTimer = this.weaponAnimationDuration; // Trigger weapon animation
+                }
+
+                // Auto-fire: only shoot if there is a visible enemy inside the current viewport
+                const effectiveInterval = (typeof getEffectiveShotInterval === 'function') ? getEffectiveShotInterval(this) : currentShotInterval;
+                if (now - this.lastShot > effectiveInterval) {
+                    const targetEnemy = findClosestVisibleEnemy(this);
+                    if (targetEnemy) {
+                        const baseAngle = Math.atan2(targetEnemy.y - this.y, targetEnemy.x - this.x);
+                        const fired = fireBasicProjectiles(this, baseAngle);
+                        if (fired) {
+                            this.lastShot = now;
+                            this.weaponAnimationTimer = this.weaponAnimationDuration; // Trigger weapon animation
+                        }
+                    }
                 }
 
                 // Update weapon animation timer for barrel expansion
@@ -260,11 +349,79 @@ class Player {
                     }
                 }
 
+                if (this.ammo < this.maxAmmo) {
+                    this.ammoRegenTimer += deltaTime;
+                    while (this.ammoRegenTimer >= 3500 && this.ammo < this.maxAmmo) {
+                        const regenAmount = Math.min(2, this.maxAmmo - this.ammo);
+                        this.ammo += regenAmount;
+                        this.ammo = Math.min(this.ammo, this.maxAmmo);
+                        this.ammoRegenTimer -= 3500;
+                    }
+                } else {
+                    this.ammoRegenTimer = 0;
+                }
+
                 this.updateSpecialAbilities(deltaTime);
+                this.updateGadgetState(deltaTime);
                 this.handleBoomerangLaunchQueue(now); // Handle sequential boomerang launches
             }
 
+            updateGadgetState(deltaTime) {
+                const now = Date.now();
+                if (this.gadgetState.impulseDashing && now >= this.gadgetState.impulseEndTime) {
+                    this.gadgetState.impulseDashing = false;
+                    this.gadgetState.immuneShieldActive = false;
+                    this.gadgetState.impulseSpeedBoostActive = this.gadgetState.impulseSpeedBoostEndTime > now;
+                }
+
+                if (this.gadgetState.impulseSpeedBoostActive && now >= this.gadgetState.impulseSpeedBoostEndTime) {
+                    this.gadgetState.impulseSpeedBoostActive = false;
+                }
+
+                if (this.gadgetState.repairPulseActive && now >= this.gadgetState.repairPulseEndTime) {
+                    this.gadgetState.repairPulseActive = false;
+                    this.gadgetState.repairRegenInterval = 1000;
+                    this.gadgetState.repairRegenAmount = 1;
+                    this.gadgetState.repairRegenTimer = 0;
+                    this.gadgetState.repairDamageReduction = false;
+                    this.gadgetState.repairDamageReductionEndTime = 0;
+                }
+
+                if (this.gadgetState.repairDamageReduction && this.gadgetState.repairDamageReductionEndTime && now >= this.gadgetState.repairDamageReductionEndTime) {
+                    this.gadgetState.repairDamageReduction = false;
+                }
+
+                if (this.gadgetState.repairRegenTimer >= this.gadgetState.repairRegenInterval) {
+                    this.gadgetState.repairRegenTimer -= this.gadgetState.repairRegenInterval;
+                    if (this.health > 0 && this.health < this.maxHealth) {
+                        this.health = Math.min(this.maxHealth, this.health + this.gadgetState.repairRegenAmount);
+                    }
+                }
+
+                if (this.gadgetState.repairPulseActive) {
+                    this.gadgetState.repairRegenTimer += deltaTime;
+                } else {
+                    this.gadgetState.repairRegenTimer = 0;
+                }
+
+                if (this.gadgetState.asteroidActive && now >= this.gadgetState.asteroidEndTime) {
+                    this.gadgetState.asteroidActive = false;
+                }
+
+                if (this.gadgetState.temporalDilatorActive && now >= this.gadgetState.temporalDilatorEndTime) {
+                    this.gadgetState.temporalDilatorActive = false;
+                }
+            }
+
             takeDamage(amount) {
+                if (this.gadgetState && this.gadgetState.immuneShieldActive) {
+                    return; // Negate all damage while shield is active
+                }
+
+                if (this.gadgetState && this.gadgetState.repairDamageReduction) {
+                    amount = amount * 0.1;
+                }
+
                 if (!this.invincible) {
                     this.health -= Math.floor(amount);
                     if (this.health <= 0) {
@@ -307,33 +464,46 @@ class Player {
                 }
             }
 
+            getExpMultiplier() {
+                return 1 + Math.max(0, Number(this.extraExpBonus || 0));
+            }
+
             gainExp(amount) {
-                this.exp += amount;
-                if (this.exp >= this.expNeeded) {
+                if (typeof amount !== 'number' || amount <= 0) {
+                    return;
+                }
+
+                const scaledAmount = amount * this.getExpMultiplier();
+                this.exp += scaledAmount;
+                while (this.exp >= this.expNeeded) {
                     this.levelUp();
+                    // Stop after the first level-up so the player can choose an upgrade before leveling again.
+                    break;
+                }
+                if (this.exp < 0) {
+                    this.exp = 0;
                 }
             }
 
             levelUp() {
                 this.level++;
                 this.exp -= this.expNeeded;
-
-                if (this.level < 5) {
-                    this.expNeeded += 3; // More EXP for initial levels
-                } else if (this.level >= 5 && this.level < 10) {
-                    this.expNeeded += 6;
+                if (this.exp < 0) {
+                    this.exp = 0;
                 }
-                    else if (this.level >= 10 && this.level < 20) {
-                    this.expNeeded += 12; // Additional increase for higher levels
-                } else {
-                    this.expNeeded += 18;
-                }
+                this.expNeeded += 3; // Progression: 8, 11, 14, 17...
 
-                this.damage += 2; // Slightly reduced damage-per-level for basic attack balance
-                this.maxHealth += 2; // Increases max health by 2 per Level
-                this.health = Math.min(this.maxHealth, this.health + 2); // Heals the player by 2 on level up
+                this.damage += 5; // +5 damage per level
                 this.updateSpecialAbilityDamages();
 
+                const isLegendaryLevel = this.level >= 10 && this.level % 10 === 0 && !hasAllLegendaryAbilities(this);
+                const isGadgetUpgradeLevel = this.level % 12 === 0;
+                if (isGadgetUpgradeLevel && this.activeGadget) {
+                    this.gadgetLevels[this.activeGadget] = (this.gadgetLevels[this.activeGadget] || 1) + 1;
+                }
+
+                // Always show the upgrade selection menu after leveling up.
+                // Special menus take priority for legendary and gadget upgrade thresholds.
                 showUpgradeSelectionMenu(this);
 
                 updateUI();
@@ -358,22 +528,43 @@ class Player {
                         this.specialAbilities.push.active = true;
                         this.specialAbilities.push.timer = 0;
                         this.specialAbilities.push.lastDamageTime = now;
-                        this.specialAbilities.push.hasDamaged = false; // Reset for new activation
 
-                        const currentRadius = this.specialAbilities.push.baseRadius * (1 + 0.15 * (this.specialAbilities.push.level - 1));
+                        const level = this.specialAbilities.push.level;
+                        let barrierThickness = 300 * 0.5 * 1.2 * 1.5; // taller height for a slimmer punch effect
+                        let barrierLength = 70 * 0.5 * 1.2 * 1.5; // wider barrier
+                        const barrierSpeed = 7; // slower animation
+                        const baseDistance = 380;
+                        const barrierDistance = Math.floor(baseDistance * Math.pow(1.13, Math.max(0, level - 1)));
+                        if (level === this.specialAbilities.push.maxLevel) {
+                            barrierLength *= 2;
+                            barrierThickness *= 2;
+                        }
+
+                        const groupTarget = findNearestEnemyCluster(this);
+                        const directionAngle = groupTarget ? Math.atan2(groupTarget.y - this.y, groupTarget.x - this.x) : Math.random() * Math.PI * 2;
+
                         specialEffects.push({
                             type: 'push',
+                            player: this,
                             x: this.x,
                             y: this.y,
-                            radius: currentRadius,
+                            direction: directionAngle,
+                            speed: barrierSpeed,
+                            distanceTraveled: 0,
+                            maxDistance: barrierDistance,
+                            barrierLength: barrierLength,
+                            barrierHalfThickness: barrierThickness / 2,
                             damage: this.specialAbilities.push.damage,
                             timer: 0,
-                            duration: 1200, // Adjusted duration
-                            player: this,
-                            damageInterval: this.specialAbilities.push.damageInterval, // Corrected from specialAbabilities
+                            duration: 2100,
+                            damageInterval: 220,
                             lastDamageTime: now,
-                            level: this.specialAbilities.push.level, // Pass level for Nvl.Max effect
-                            hasDamaged: false // New property for one-time damage
+                            level: level,
+                            attachedEnemies: [],
+                            enemiesHit: new Set(),
+                            paralyzeOnEnd: level === this.specialAbilities.push.maxLevel,
+                            trailPoints: [],
+                            maxTrailPoints: 24
                         });
                     }
                 }
@@ -503,15 +694,8 @@ class Player {
                     if (this.specialAbilities.zap.timer >= this.specialAbilities.zap.interval) {
                         this.specialAbilities.zap.timer = 0;
                         
-                        let targetEnemy;
-                        // Prioritize boss for ZAP
-                        const closestBoss = findClosestBoss(this);
-                        if (closestBoss) {
-                            targetEnemy = closestBoss;
-                        } else {
-                            // Target the closest enemy for ZAP within canvas
-                            targetEnemy = findClosestEnemy(this);
-                        }
+                        // Target the closest enemy for the first Zap shot.
+                        const targetEnemy = findClosestEnemyIncludingCaptured(this);
 
                         let angle;
                         if (targetEnemy) {
@@ -520,10 +704,8 @@ class Player {
                             angle = Math.random() * Math.PI * 2;
                         }
 
-                        // Ensure maxTargets is initialized to at least 1 if not set by upgrade
-                        const currentMaxTargets = this.specialAbilities.zap.maxTargets > 0 ? this.specialAbilities.zap.maxTargets : 1;
-
-                        projectiles.push({
+                        const currentMaxTargets = this.specialAbilities.zap.maxTargets > 0 ? this.specialAbilities.zap.maxTargets : 4;
+                        const zapConfig = {
                             x: this.x,
                             y: this.y,
                             radius: (14 * GAME_SCALE_FACTOR), // Radius with 50% more
@@ -532,88 +714,205 @@ class Player {
                             damage: this.specialAbilities.zap.damage,
                             color: '#00FFFF', // Neon cyan for Zap
                             type: 'zap',
-                            isBasicProjectile: false, // Added to identify special projectiles
+                            isBasicProjectile: false,
                             player: this,
-                            enemiesHit: new Set(), // Changed to Set
+                            enemiesHit: new Set(),
                             targetsHitCount: 0,
-                            maxTargets: currentMaxTargets, 
+                            maxTargets: currentMaxTargets,
                             lastHitEnemyId: null,
                             isDuplicate: false,
                             spawnTime: Date.now(),
                             pierceCount: 0,
-                            // NEW POWER: ZAP - Level 10: Will paralyze hit Enemies
                             paralyzeOnHit: this.specialAbilities.zap.level === 10,
-                            trailPoints: [], // For the new drawing trace
+                            trailPoints: [],
                             maxTrailPoints: 15,
-                            zapAnimationState: 0, // 0 to 1 for scale down, 1 to 2 for scale up, 2 to 3 for scale back to normal
+                            zapAnimationState: 0,
                             zapCurrentScale: 1,
-                            zapAnimationDirection: 1, // 1: scale down, 2: scale normal, 3: scale up, 4: scale normal
+                            zapAnimationDirection: 1,
                             zapRotation: 0,
+                            primaryTargetId: targetEnemy ? targetEnemy.id : null,
+                            homingRange: 140,
+                            homingStrength: 0.2,
+                            maxDistance: Infinity
+                        };
+
+                        projectiles.push({ ...zapConfig });
+
+                        if (this.specialAbilities.zap.level === this.specialAbilities.zap.maxLevel) {
+                            projectiles.push({ ...zapConfig, angle: normalizeAngle(angle + Math.PI), isDuplicate: true, primaryTargetId: null });
+                        }
+                    }
+                }
+
+                // Ability: Gravitational Orb (ORBE GRAVITACIONAL)
+                if (this.specialAbilities.gravitational_orb.level > 0) {
+                    this.specialAbilities.gravitational_orb.timer += deltaTime;
+                    if (this.specialAbilities.gravitational_orb.timer >= this.specialAbilities.gravitational_orb.interval) {
+                        this.specialAbilities.gravitational_orb.timer = 0;
+                        const orbLevel = this.specialAbilities.gravitational_orb.level;
+                        // Scale orbit radius by 10% per level and orb core size by 15% per level
+                        const baseOrbit = this.specialAbilities.gravitational_orb.orbitRadius || 210;
+                        const scaledOrbit = Math.floor(baseOrbit * (1 + (orbLevel - 1) * 0.10));
+                        const baseOrbRadius = (28 * GAME_SCALE_FACTOR);
+                        const scaledOrbRadius = Math.floor(baseOrbRadius * (1 + (orbLevel - 1) * 0.15));
+                        const baseOrbDamage = calculateSpecialAbilityDamage(this, 'gravitational_orb');
+
+                        specialEffects.push({
+                            type: 'gravitational_orb',
+                            player: this,
+                            angle: Math.random() * Math.PI * 2,
+                            prevAngle: Math.random() * Math.PI * 2,
+                            completedRevolutions: 0,
+                            orbitRadius: scaledOrbit,
+                            angularVelocity: this.specialAbilities.gravitational_orb.angularVelocity,
+                            radius: scaledOrbRadius,
+                            damage: baseOrbDamage,
+                            damageInterval: 500, // now damages every 0.5s to attached enemies
+                            lastDamageTime: now,
+                            timer: 0,
+                            duration: this.specialAbilities.gravitational_orb.orbitDuration || 4000,
+                            level: orbLevel,
+                            maxLevel: this.specialAbilities.gravitational_orb.maxLevel,
+                            attachedEnemies: [], // {enemy, offsetAngle, distance}
+                            bossLastTouch: {}, // map enemy.id -> last touch time
+                            subOrbs: [],
+                            subOrbSpawned: false
                         });
+                    }
+                }
+
+                // Ability: Laser Slash (CORTE LASER)
+                if (this.specialAbilities.laser_slash.level > 0) {
+                    this.specialAbilities.laser_slash.timer += deltaTime;
+                    if (this.specialAbilities.laser_slash.timer >= this.specialAbilities.laser_slash.interval) {
+                        this.specialAbilities.laser_slash.timer = 0;
+                        const slashLevel = this.specialAbilities.laser_slash.level;
+                        const slashRange = this.specialAbilities.laser_slash.range * 0.5 * (1 + 0.12 * (slashLevel - 1));
+
+                        const mvX = (this.controls.right ? 1 : 0) - (this.controls.left ? 1 : 0);
+                        const mvY = (this.controls.down ? 1 : 0) - (this.controls.up ? 1 : 0);
+                        const isMoving = mvX !== 0 || mvY !== 0;
+                        let angle;
+                        if (isMoving) {
+                            angle = Math.atan2(mvY, mvX);
+                        } else {
+                            const targetEnemy = findClosestEnemy(this);
+                            if (targetEnemy) {
+                                const dx = targetEnemy.x - this.x;
+                                const dy = targetEnemy.y - this.y;
+                                if (Math.abs(dx) >= Math.abs(dy)) {
+                                    angle = dx >= 0 ? 0 : Math.PI;
+                                } else {
+                                    angle = dy >= 0 ? Math.PI / 2 : -Math.PI / 2;
+                                }
+                            } else {
+                                angle = Math.random() * Math.PI * 2;
+                            }
+                        }
+
+                        const slashEffect = {
+                            type: 'laser_slash',
+                            player: this,
+                            x: this.x,
+                            y: this.y,
+                            angle: angle,
+                            range: slashRange,
+                            arcWidth: Math.PI * 1.2,
+                            damage: calculateSpecialAbilityDamage(this, 'laser_slash'),
+                            timer: 0,
+                            duration: 320,
+                            damageInterval: this.specialAbilities.laser_slash.damageInterval,
+                            lastDamageTime: now,
+                            hitEnemies: new Set(),
+                            level: slashLevel,
+                            maxLevel: this.specialAbilities.laser_slash.maxLevel,
+                            sweepStart: angle - (Math.PI * 0.6),
+                            sweepDirection: -1,
+                        };
+                        specialEffects.push(slashEffect);
                     }
                 }
 
                 // Ability: Boomerang Drone (TACTICAL BOOMERANG)
                 if (this.specialAbilities.tactic_boomerang.level > 0) {
-                    this.specialAbilities.tactic_boomerang.timer += deltaTime;
-                    if (this.specialAbilities.tactic_boomerang.timer >= this.specialAbilities.tactic_boomerang.interval) {
-                        this.specialAbilities.tactic_boomerang.timer = 0;
+                    const tacticBoomerang = this.specialAbilities.tactic_boomerang;
+                    const now = Date.now();
 
-                        let targetEnemy;
-                        // Prioritize boss for TACTICAL BOOMERANG
-                        const closestBoss = findClosestBoss(this);
-                        if (closestBoss) {
-                            targetEnemy = closestBoss;
-                        } else {
-                            // Target the closest enemy for TACTICAL BOOMERANG within canvas
-                            targetEnemy = findClosestEnemy(this);
+                    if (tacticBoomerang.waitingForReturn) {
+                        if (tacticBoomerang.lastReturnTime > 0 && now - tacticBoomerang.lastReturnTime >= 1000) {
+                            tacticBoomerang.waitingForReturn = false;
+                            tacticBoomerang.timer = tacticBoomerang.interval;
                         }
+                    }
 
-                        let baseAngle;
-                        if (targetEnemy) {
-                            baseAngle = Math.atan2(targetEnemy.y - this.y, targetEnemy.x - this.x);
-                        } else {
-                            baseAngle = Math.random() * Math.PI * 2;
-                        }
-                        
-                        const tactic_BOOMERANG_SPREAD_ANGLE = 0.1; // Small spread for drones
-                        // Boomerang now has a FIXED distance, regardless of level.
-                        const fixedBoomerangDistance = 300; // Fixed distance for boomerang
+                    if (!tacticBoomerang.waitingForReturn) {
+                        tacticBoomerang.timer += deltaTime;
+                        if (tacticBoomerang.timer >= tacticBoomerang.interval) {
+                            tacticBoomerang.timer = 0;
 
-                        // Launch sequentially if more than one projectile
-                        for (let i = 0; i < this.specialAbilities.tactic_boomerang.projectileCount; i++) {
-                            const angleOffset = (i - (this.specialAbilities.tactic_boomerang.projectileCount - 1) / 2) * tactic_BOOMERANG_SPREAD_ANGLE;
+                            let targetEnemy;
+                            // Prioritize boss for TACTICAL BOOMERANG
+                            const closestBoss = findClosestBoss(this);
+                            if (closestBoss) {
+                                targetEnemy = closestBoss;
+                            } else {
+                                // Target the closest enemy for TACTICAL BOOMERANG within canvas, including entrapped enemies
+                                targetEnemy = findClosestEnemyIncludingCaptured(this);
+                            }
+
+                            let baseAngle;
+                            if (targetEnemy) {
+                                baseAngle = Math.atan2(targetEnemy.y - this.y, targetEnemy.x - this.x);
+                            } else {
+                                baseAngle = Math.random() * Math.PI * 2;
+                            }
                             
-                            this.boomerangLaunchQueue.push({ // Add to queue instead of direct launch
-                                x: this.x,
-                                y: this.y,
-                                radius: (12 * GAME_SCALE_FACTOR), // Drone with 50% more
-                                speed: (5 * this.projectileSpeedMultiplier),
-                                angle: baseAngle + angleOffset,
-                                damage: calculateSpecialAbilityDamage(this, 'tactic_boomerang'),
-                                color: '#36454F', // Dark Gray
-                                type: 'tactic_boomerang',
-                                isBasicProjectile: false, // Added to identify special projectiles
-                                player: this,
-                                initialX: this.x,
-                                initialY: this.y,
-                                maxDistance: fixedBoomerangDistance, // This is now the actual max distance before returning
-                                currentDistance: 0,
-                                returning: false,
-                                isDuplicate: false,
-                                spawnTime: Date.now(),
-                                rotation: 0,
-                                pierceCount: 999, // Allows piercing
-                                enemiesHit: new Set(), // Using a Set for efficient tracking of hits during one pass (out or back)
-                                // TACTICAL BOOMERANG - Level 10: Pushes hit Enemies
-                                pushOnHit: this.specialAbilities.tactic_boomerang.level === 10,
-                                // New: Explosion on hit at max level
-                                explodeOnHit: this.specialAbilities.tactic_boomerang.level === 10,
-                                trailPoints: [], // For the new drawing trace (will be empty since trail is removed)
-                                maxTrailPoints: 0, // No trail points
-                            });
+                            const tactic_BOOMERANG_SPREAD_ANGLE = 0.1; // Small spread for drones
+                            // Boomerang now has a FIXED distance, regardless of level.
+                            const fixedBoomerangDistance = 520; // Increased tactical boomerang reach
+                            const wasBoomerangQueueEmpty = this.boomerangLaunchQueue.length === 0;
+
+                            // Launch sequentially if more than one projectile
+                            for (let i = 0; i < Math.max(1, this.specialAbilities.tactic_boomerang.projectileCount); i++) {
+                                const angleOffset = (i - (this.specialAbilities.tactic_boomerang.projectileCount - 1) / 2) * tactic_BOOMERANG_SPREAD_ANGLE;
+                                
+                                this.boomerangLaunchQueue.push({ // Add to queue instead of direct launch
+                                    x: this.x,
+                                    y: this.y,
+                                    radius: (12 * GAME_SCALE_FACTOR), // Drone with 50% more
+                                    speed: (5 * this.projectileSpeedMultiplier),
+                                    angle: baseAngle + angleOffset,
+                                    damage: calculateSpecialAbilityDamage(this, 'tactic_boomerang'),
+                                    color: '#36454F', // Dark Gray
+                                    type: 'tactic_boomerang',
+                                    isBasicProjectile: false, // Added to identify special projectiles
+                                    player: this,
+                                    initialX: this.x,
+                                    initialY: this.y,
+                                    maxDistance: fixedBoomerangDistance, // This is now the actual max distance before returning
+                                    currentDistance: 0,
+                                    returning: false,
+                                    isDuplicate: false,
+                                    spawnTime: Date.now(),
+                                    rotation: 0,
+                                    pierceCount: 999, // Allows piercing
+                                    enemiesHit: new Set(), // Using a Set for efficient tracking of hits during one pass (out or back)
+                                    // TACTICAL BOOMERANG - Level 10: Pushes hit Enemies
+                                    pushOnHit: this.specialAbilities.tactic_boomerang.level === 10,
+                                    // New: Explosion on hit at max level
+                                    explodeOnHit: this.specialAbilities.tactic_boomerang.level === 10,
+                                    trailPoints: [], // For the new drawing trace (will be empty since trail is removed)
+                                    maxTrailPoints: 0, // No trail points
+                                });
+                            }
+                            if (wasBoomerangQueueEmpty && this.boomerangLaunchQueue.length > 0) {
+                                // Allow the first boomerang to launch immediately when the queue is created.
+                                this.lastBoomerangLaunchTime = now - 200;
+                            }
+
+                            tacticBoomerang.waitingForReturn = true;
+                            tacticBoomerang.lastReturnTime = 0;
                         }
-                        this.lastBoomerangLaunchTime = now; // Reset for the first in queue
                     }
                 }
 
@@ -637,20 +936,8 @@ class Player {
                             targetPosition = { x: this.x + Math.cos(Math.random() * Math.PI * 2) * (200), y: this.y + Math.sin(Math.random() * Math.PI * 2) * (200) };
                         }
 
-                        const initialTargetX = targetPosition.x; // Store initial target for mirrored clone
-                        const initialTargetY = targetPosition.y;
-
-                        // 65% reduction in grenade size (new radius = 35% of original)
-                        const currentTornado_grenadeRadius = (this.specialAbilities.tornado_grenade.baseRadius * 0.35 * (1 + 0.15 * (this.specialAbilities.tornado_grenade.level - 1)));
-                        const currentTornado_grenadeDuration = this.specialAbilities.tornado_grenade.duration;
-
-                        fireSpecialProjectile(this, 'tornado_grenade_launcher', Math.atan2(targetPosition.y - this.y, targetPosition.x - this.x), targetPosition);
-
-                        // NEW POWER: TORNADO GRENADE - Level 10: Launches an additional TORNADO GRENADE in the opposite, mirrored direction
-                        if (this.specialAbilities.tornado_grenade.level === 10) {
-                            const originalProjectileInfo = { level: 10, initialTargetX, initialTargetY };
-                            fireSpecialProjectile(this, 'tornado_grenade_launcher', Math.atan2(targetPosition.y - this.y, targetPosition.x - this.x) + Math.PI, null, originalProjectileInfo); // Pass original info
-                        }
+                        const targetAngle = Math.atan2(targetPosition.y - this.y, targetPosition.x - this.x);
+                        fireSpecialProjectile(this, 'tornado_grenade_launcher', targetAngle, targetPosition);
                     }
                 }
             }
@@ -675,19 +962,22 @@ class Player {
                 }
                 shapePath.closePath();
 
+                const playerOutlineColor = this.playerNumber === 1 ? '#082b54' : '#2d003f';
+                const playerFillColor = this.playerNumber === 1 ? 'rgba(0, 255, 255, 0.88)' : 'rgba(128, 0, 128, 0.88)';
+
                 if (this.image) {
                     ctx.save();
                     ctx.clip(shapePath);
                     ctx.drawImage(this.image, -this.radius, -this.radius, this.radius * 2, this.radius * 2);
                     ctx.restore();
-                    ctx.strokeStyle = (this.playerNumber === 1) ? '#00FFFF' : '#800080';
-                    ctx.lineWidth = 3;
+                    ctx.strokeStyle = playerOutlineColor;
+                    ctx.lineWidth = 4;
                     ctx.stroke(shapePath);
                 } else {
-                    ctx.fillStyle = (this.playerNumber === 1) ? 'rgba(0, 255, 255, 0.88)' : 'rgba(128, 0, 128, 0.88)';
+                    ctx.fillStyle = playerFillColor;
                     ctx.fill(shapePath);
-                    ctx.strokeStyle = (this.playerNumber === 1) ? '#ADD8E6' : '#FF1493';
-                    ctx.lineWidth = 2;
+                    ctx.strokeStyle = playerOutlineColor;
+                    ctx.lineWidth = 3;
                     ctx.stroke(shapePath);
                 }
 
@@ -784,5 +1074,7 @@ class Player {
                     ctx.lineWidth = 3;
                     ctx.stroke();
                 }
+
+                // NOTE: per-player canvas ammo bars removed — HUD DOM shows each player's ammo.
             }
         }

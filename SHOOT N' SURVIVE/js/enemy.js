@@ -1,5 +1,78 @@
+const DEBUG_MODE = new URLSearchParams(location.search).has('debug');
+function debugLog(...args) { if (DEBUG_MODE) console.log(...args); }
+
+// Tema do inimigo conforme a onda (mantido em sincronia com o construtor de Enemy)
+function getEnemyThemeForWave(wave) {
+    if (wave < 1) return 'defaultSpace';
+    if (wave <= 5) return 'drone';
+    if (wave <= 10) return 'robotSentinel';
+    if (wave <= 15) return 'spaceThief';
+    if (wave <= 20) return 'galacticPirate';
+    if (wave <= 25) return 'invaderAlien';
+    if (wave <= 30) return 'otherworldlyBeast';
+    if (wave <= 35) return 'intergalacticHunter';
+    if (wave <= 40) return 'universeSentinel';
+    if (wave <= 45) return 'voidWarrior';
+    if (wave <= 49) return 'voidBeast';
+    if (wave === 50) return 'chaosLord';
+    return 'defaultSpace';
+}
+
+// Atributos base (vida/dano/velocidade/recarga/projétil) de inimigos comuns por classe e onda
+function getEnemyClassBaseStats(enemyClass, wave) {
+    const waveFactor = Math.max(0, wave - 1);
+    const damageBonusPer5Waves = Math.floor(waveFactor / 5);
+    if (enemyClass === 'tanque') {
+        const preWave10Bonus = Math.min(waveFactor, 9) * 10;
+        const postWave10Bonus = Math.max(0, wave - 10) * 14;
+        return { health: 40 + preWave10Bonus + postWave10Bonus, damage: 18 + (damageBonusPer5Waves * 4), speed: 0.7, attackCooldown: 3000, projectileSpeed: 2.4 };
+    } else if (enemyClass === 'fragil') {
+        const preWave10Bonus = Math.min(waveFactor, 9) * 4;
+        const postWave10Bonus = Math.max(0, wave - 10) * 5;
+        return { health: 20 + preWave10Bonus + postWave10Bonus, damage: 17 + (damageBonusPer5Waves * 5), speed: 1.2, attackCooldown: 1500, projectileSpeed: 5.4 };
+    }
+    const preWave10Bonus = Math.min(waveFactor, 9) * 4;
+    const postWave10Bonus = Math.max(0, wave - 10) * 6;
+    return { health: 25 + preWave10Bonus + postWave10Bonus, damage: 15 + (damageBonusPer5Waves * 3), speed: 1.0, attackCooldown: 2500, projectileSpeed: 2.8 };
+}
+
+// Multiplicador de velocidade por tema (inimigos comuns)
+function getThemeSpeedMultiplier(theme) {
+    switch (theme) {
+        case 'drone': return 0.95;
+        case 'robotSentinel': return 0.9;
+        case 'spaceThief': return 1.08;
+        case 'galacticPirate': return 0.85;
+        case 'invaderAlien': return 1.0;
+        case 'otherworldlyBeast': return 0.8;
+        case 'intergalacticHunter': return 1.05;
+        case 'universeSentinel': return 0.75;
+        case 'voidWarrior': return 0.95;
+        case 'voidBeast': return 0.85;
+        default: return 1;
+    }
+}
+
+// Escalamento final compartilhado pelo construtor de Enemy e por estimateCommonEnemyStats.
+// (Nesta versão a vida do inimigo não recebe contribuição do nível do jogador.)
+function scaleEnemyHealth(baseHealth, playerLevelHealthContribution = 0) {
+    return Math.max(25, Math.floor(baseHealth + playerLevelHealthContribution));
+}
+function scaleEnemyDamage(baseDamage) {
+    return Math.floor(baseDamage);
+}
+
+// Estimativa de um inimigo comum (classe 'comum') para a onda informada.
+function estimateCommonEnemyStats(wave, highestPlayerLevel) {
+    const base = getEnemyClassBaseStats('comum', wave);
+    return {
+        health: scaleEnemyHealth(base.health, 0),
+        damage: scaleEnemyDamage(base.damage)
+    };
+}
+
 class Enemy {
-            constructor(x, y, isBoss = false, subtype = 'normal', forcedTheme = null, initialVel = {vx:0, vy:0}, spawnOrbitDuration = 1000) {
+            constructor(x, y, isBoss = false, subtype = 'normal') {
                 this.x = x;
                 this.y = y;
                 this.id = Date.now() + Math.random();
@@ -14,33 +87,42 @@ class Enemy {
                 this.paralyzeDuration = 1500; // 1.5 seconds paralysis
                 this.originalX = x; // Store original position for collision check after push
                 this.originalY = y;
+                this.isOrbCaptured = false;
+                this.orbCapturingEffect = null;
+                this.attachedToPush = false;
+                this.attachedBarrierEffect = null;
+                this.barrierOffsetY = 0;
+                // Slow status applied by effects like venom pools
+                this.slowed = false;
+                this.slowTimer = 0;
+                this.slowDuration = 0;
+                this.slowFactor = 1;
+                this.damagePopup = null;
+
+                // Determine enemy class and variant for non-boss enemies
+                this.enemyClass = isBoss ? 'boss' : (this.subtype === 'tank' ? 'tanque' : (this.subtype === 'fragil' ? 'fragil' : 'comum'));
+                this.variant = 'normal';
+                if (!isBoss) {
+                    if (this.enemyClass === 'tanque') {
+                        this.variant = Math.random() < 0.333 ? 'resistente' : 'normal';
+                    } else if (this.enemyClass === 'fragil') {
+                        const fragileRoll = Math.random();
+                        if (fragileRoll < 0.5) {
+                            this.variant = 'atirador';
+                        } else if (fragileRoll < 0.75) {
+                            this.variant = 'dispersor';
+                        } else {
+                            this.variant = 'hiperativo';
+                        }
+                    } else {
+                        this.variant = Math.random() < 0.5 ? 'escudeiro' : 'normal';
+                    }
+                }
 
                 // Updated enemy themes based on wave level
-                if (waveLevel >= 1 && waveLevel <= 5) {
-                    this.theme = 'drone';
-                } else if (waveLevel >= 6 && waveLevel <= 10) {
-                    this.theme = 'robotSentinel';
-                } else if (waveLevel >= 11 && waveLevel <= 15) {
-                    this.theme = 'spaceThief';
-                } else if (waveLevel >= 16 && waveLevel <= 20) {
-                    this.theme = 'galacticPirate';
-                } else if (waveLevel >= 21 && waveLevel <= 25) {
-                    this.theme = 'invaderAlien';
-                } else if (waveLevel >= 26 && waveLevel <= 30) {
-                    this.theme = 'otherworldlyBeast';
-                } else if (waveLevel >= 31 && waveLevel <= 35) {
-                    this.theme = 'intergalacticHunter';
-                } else if (waveLevel >= 36 && waveLevel <= 40) {
-                    this.theme = 'universeSentinel';
-                } else if (waveLevel >= 41 && waveLevel <= 45) {
-                    this.theme = 'voidWarrior';
-                } else if (waveLevel >= 46 && waveLevel <= 49) { // Waves 46-49 lead up to the final boss
-                    this.theme = 'voidBeast';
-                } else if (waveLevel === 50) { // Final boss wave
-                    this.theme = 'chaosLord';
+                this.theme = getEnemyThemeForWave(waveLevel);
+                if (this.theme === 'chaosLord') { // Final boss wave
                     this.isBoss = true; // Ensure it's a boss
-                } else {
-                    this.theme = 'defaultSpace'; // Fallback
                 }
 
                 // Random colors for ships/parts (more neutral, with some vibrant touches)
@@ -51,66 +133,47 @@ class Enemy {
                 this.sensorColor = this.getRandomShipColors(0.95); // Very vibrant
 
                 // Base stats before subtype/boss adjustments
-                let baseRadius, baseHealth, baseDamage, baseSpeed;
-
-                // Reasonable base values for themes (kept modest so wave scaling matters)
-                const THEME_BASE = {
-                    drone: {hp: 18, dmg: 6, spd: 0.9, radius: 12},
-                    robotSentinel: {hp: 30, dmg: 9, spd: 0.7, radius: 16},
-                    spaceThief: {hp: 22, dmg: 7, spd: 1.3, radius: 11},
-                    galacticPirate: {hp: 40, dmg: 10, spd: 0.8, radius: 18},
-                    invaderAlien: {hp: 45, dmg: 11, spd: 0.95, radius: 17},
-                    otherworldlyBeast: {hp: 65, dmg: 14, spd: 0.5, radius: 22},
-                    intergalacticHunter: {hp: 55, dmg: 13, spd: 1.05, radius: 16},
-                    universeSentinel: {hp: 80, dmg: 16, spd: 0.45, radius: 26},
-                    voidWarrior: {hp: 95, dmg: 15, spd: 0.7, radius: 24},
-                    voidBeast: {hp: 120, dmg: 18, spd: 0.6, radius: 28},
-                    chaosLord: {hp: 5000, dmg: 45, spd: 0.35, radius: 80},
-                    defaultSpace: {hp: 20, dmg: 7, spd: 0.8, radius: 14}
-                };
+                let baseRadius, baseHealth, baseDamage, baseSpeed, attackCooldown, projectileSpeed;
 
                 if (isBoss) {
-                    // Bosses are significantly tougher but scaled reasonably with bossCount
-                    const base = THEME_BASE[this.theme] || THEME_BASE.defaultSpace;
-                    baseRadius = (base.radius * GAME_SCALE_FACTOR) * 1.6;
-                    baseHealth = base.hp * 10 + (bossCount * 800); // Boss base multiplied
-                    baseDamage = Math.max(12, base.dmg * 2);
-                    baseSpeed = Math.max(0.25, base.spd * 0.9);
-                    this.bossTitle = this.bossTitle || '';
+                    baseRadius = (25 * 3.5) * 0.8 * 1.2; // 20% larger bosses
+                    baseHealth = 700 + (bossCount * 700);
+                    const bossWaveBonus = Math.floor(Math.max(0, waveLevel - 1) / 5) * 4;
+                    baseDamage = 35 + bossWaveBonus;
+                    baseSpeed = 0.7 * 1.35;
+                    attackCooldown = 2400;
+                    projectileSpeed = 4.8;
+                    this.bossTitle = "";
                 } else {
-                    // Standardized sizes for non-boss enemies by subtype
-                    const SUBTYPE_FACTOR = { normal: 1.0, fighter: 0.95, tank: 1.35, rogue: 0.8 };
-                    const base = THEME_BASE[this.theme] || THEME_BASE.defaultSpace;
-                    baseRadius = Math.max(8, Math.floor((base.radius * GAME_SCALE_FACTOR) * (SUBTYPE_FACTOR[subtype] || 1)));
-                    baseHealth = base.hp;
-                    baseDamage = base.dmg;
-                    baseSpeed = base.spd;
+                    let sizeFactor = 1.0;
+                    if (this.enemyClass === 'tanque') {
+                        sizeFactor = 2.0;
+                    } else if (this.enemyClass === 'fragil') {
+                        sizeFactor = 0.75;
+                    }
 
-                    // Apply mild subtype effects
-                    if (subtype === 'tank') baseHealth *= 1.6;
-                    if (subtype === 'fighter') baseDamage *= 1.4;
-                    if (subtype === 'rogue') baseSpeed *= 1.6;
+                    baseRadius = (15 * GAME_SCALE_FACTOR) * sizeFactor;
+                    if (this.enemyClass === 'tanque' && this.variant === 'resistente') {
+                        baseRadius *= 1.25;
+                    }
+
+                    const classBase = getEnemyClassBaseStats(this.enemyClass, waveLevel);
+                    baseHealth = classBase.health;
+                    baseDamage = classBase.damage;
+                    baseSpeed = classBase.speed;
+                    attackCooldown = classBase.attackCooldown;
+                    projectileSpeed = classBase.projectileSpeed;
+
+                    // Preserve the existing theme-based movement scaling while keeping the requested class stats as the base.
+                    baseSpeed *= getThemeSpeedMultiplier(this.theme);
                 }
+                
+                let playerLevelHealthContribution = 0; // No additional health from player level for base class scaling
 
-                // Factor in highest player level to slightly increase enemy hp
-                const playersArray = window.players || [];
-                const highestPlayerLevel = playersArray.length > 0 ? Math.max(...playersArray.map(p => p.level || 1)) : 1;
-                const playerLevelHealthContribution = highestPlayerLevel * 1.5;
-
-                // Wave scaling: linear + small exponential factor to increase with hordes
-                const waveLinear = 1 + waveLevel * 0.06; // ~6% more HP per wave
-                const waveExponential = Math.pow(1.01, Math.max(0, waveLevel - 1)); // gentle scaling
-
-                // Final stats
                 if (!isBoss) {
-                    this.health = Math.max(5, Math.floor(baseHealth * waveLinear * waveExponential + playerLevelHealthContribution));
-                    this.damage = Math.max(1, Math.floor(baseDamage * (1 + waveLevel * 0.03)));
-                    this.speed = Math.min(3.5, baseSpeed * (1 + waveLevel * 0.004));
+                    // No additional theme health multipliers applied for class-based base health formula.
                 } else {
-                    this.health = Math.max(200, Math.floor(baseHealth * (1 + waveLevel * 0.08) + bossCount * 300));
-                    this.damage = Math.max(8, Math.floor(baseDamage * (1 + waveLevel * 0.05)));
-                    this.speed = Math.max(0.2, baseSpeed * (1 + waveLevel * 0.002));
-                    // Assign boss title based on theme for display
+                    // Assign specific boss titles based on theme
                     switch(this.theme) {
                         case 'drone': this.bossTitle = 'NÚCLEO DRONE MESTRE'; break;
                         case 'robotSentinel': this.bossTitle = 'LÍDER DA GUARDA ROBÓTICA'; break;
@@ -122,27 +185,26 @@ class Enemy {
                         case 'universeSentinel': this.bossTitle = 'GRANDE MESTRE UNIVERSAL'; break;
                         case 'voidWarrior': this.bossTitle = 'GRANDE GUERREIRO DO VAZIO'; break;
                         case 'voidBeast': this.bossTitle = 'A BESTA SOMBRIA'; break;
-                        case 'chaosLord': this.bossTitle = 'O SENHOR DO CAOS'; break;
+                        case 'chaosLord': this.bossTitle = 'O SENHOR DO CAOS'; break; // Final boss
                         default: this.bossTitle = 'CHEFE ALIENÍGENA'; break;
                     }
                 }
 
-                // Set radius and clamp
-                this.radius = Math.min(120, Math.max(8, Math.floor(baseRadius)));
+                this.attackCooldown = (attackCooldown || 1500) + 1000;
+                this.attackTimer = 0;
+                this.projectileSpeed = projectileSpeed || 3.2;
+                this.shieldActive = this.variant === 'escudeiro';
+                this.areaDamageTimer = 0;
+                this.areaDamageCooldown = 800;
+                this.areaDamageRadius = 75;
+
+                this.health = scaleEnemyHealth(baseHealth, playerLevelHealthContribution);
+                this.damage = scaleEnemyDamage(baseDamage);
+                this.speed = (baseSpeed + (waveLevel * 0.015)) * 1.25;
+
+                this.radius = baseRadius;
                 this.maxHealth = this.health;
                 this.isDead = false;
-                // Optional initial velocity applied for a short spawn-orbit phase
-                this.vx = (initialVel && initialVel.vx) || 0;
-                this.vy = (initialVel && initialVel.vy) || 0;
-                this.spawnOrbitTimer = 0;
-                this.spawnOrbitDuration = spawnOrbitDuration || 0;
-
-                this.attackTimer = Math.random() * 1200;
-                this.attackCooldown = 1500 + Math.random() * 1200;
-                this.attackRange = this.isBoss ? 220 : 140;
-                this.attackTypes = this.chooseAttackTypes();
-                this.attackType = this.attackTypes[Math.floor(Math.random() * this.attackTypes.length)];
-                this.attackCharge = 0;
             }
 
             // Function to get more neutral colors, with options for more vibrant colors
@@ -178,80 +240,11 @@ class Enemy {
                 return `rgb(${Math.floor(r)}, ${Math.floor(g)}, ${Math.floor(b)})`;
             }
 
-            chooseAttackTypes() {
-                if (this.isBoss) {
-                    const bossOptions = ['melee', 'poison', 'slow', 'push', 'stun', 'pierce'];
-                    const selected = [];
-                    const count = 2 + Math.floor(Math.random() * 2);
-                    while (selected.length < count) {
-                        const candidate = bossOptions[Math.floor(Math.random() * bossOptions.length)];
-                        if (!selected.includes(candidate)) selected.push(candidate);
-                    }
-                    return selected;
-                }
-
-                const subtypeAttackMap = {
-                    normal: ['melee', 'poison'],
-                    fighter: ['pierce', 'melee'],
-                    tank: ['push', 'slow'],
-                    rogue: ['melee', 'slow'],
-                };
-                return subtypeAttackMap[this.subtype] || ['melee'];
-            }
-
-            performAttack(target, allTargets) {
-                if (!target || target.health <= 0) return;
-                const dx = target.x - this.x;
-                const dy = target.y - this.y;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-                const dirX = dist === 0 ? 0 : dx / dist;
-                const dirY = dist === 0 ? 0 : dy / dist;
-                const baseDamage = Math.max(1, Math.floor(this.damage * (this.isBoss ? 1.15 : 1.0)));
-                const attackRange = this.attackRange + (this.attackType === 'pierce' ? 20 : 0);
-                if (dist > attackRange) return;
-
-                switch (this.attackType) {
-                    case 'poison':
-                        target.takeDamage(Math.floor(baseDamage * 0.9));
-                        if (typeof target.applyStatusEffect === 'function') {
-                            target.applyStatusEffect({ type: 'poison', damage: Math.max(1, Math.floor(baseDamage * 0.25)), duration: 4000, interval: 1000 });
-                        }
-                        break;
-                    case 'slow':
-                        target.takeDamage(Math.floor(baseDamage * 0.85));
-                        if (typeof target.applyStatusEffect === 'function') {
-                            target.applyStatusEffect({ type: 'slow', factor: 0.52, duration: 2600 });
-                        }
-                        break;
-                    case 'push':
-                        target.takeDamage(Math.floor(baseDamage * 0.95));
-                        if (typeof target.applyStatusEffect === 'function') {
-                            target.applyStatusEffect({ type: 'push', powerX: dirX * 7, powerY: dirY * 7 });
-                        }
-                        break;
-                    case 'stun':
-                        target.takeDamage(Math.floor(baseDamage * 0.8));
-                        if (typeof target.applyStatusEffect === 'function') {
-                            target.applyStatusEffect({ type: 'paralyze', duration: 1200 });
-                        }
-                        break;
-                    case 'pierce':
-                        for (const player of allTargets) {
-                            const pDist = Math.sqrt((player.x - this.x) ** 2 + (player.y - this.y) ** 2);
-                            if (pDist <= attackRange * 1.2) {
-                                player.takeDamage(baseDamage);
-                            }
-                        }
-                        break;
-                    case 'melee':
-                    default:
-                        target.takeDamage(baseDamage);
-                        break;
-                }
-            }
-
             update(targets, deltaTime) {
                 this.animationTimer += 1;
+                if (this.attachedToPush) {
+                    return; // Movement is handled by the push barrier effect
+                }
                 if (this.paralyzed) {
                     this.paralyzeTimer += deltaTime;
                     if (this.paralyzeTimer >= this.paralyzeDuration) {
@@ -279,50 +272,154 @@ class Enemy {
                     }
                 }
 
-                if (this.spawnOrbitTimer < this.spawnOrbitDuration) {
-                    // Apply initial orbital velocity on spawn
-                    this.x += this.vx;
-                    this.y += this.vy;
-                    this.spawnOrbitTimer += deltaTime;
-                    // Slight damping so it eases into normal movement
-                    this.vx *= 0.98;
-                    this.vy *= 0.98;
-                    return; // skip normal targeting while orbiting
-                }
-
                 if (closestTarget) {
+                    this.attackTimer += deltaTime;
                     const angle = Math.atan2(closestTarget.y - this.y, closestTarget.x - this.x);
                     
                     let currentEnemySpeed = this.speed;
+                    if (this.slowed) {
+                        currentEnemySpeed *= this.slowFactor || 1;
+                        this.slowTimer += deltaTime;
+                        if (this.slowTimer >= (this.slowDuration || 0)) {
+                            this.slowed = false;
+                            this.slowTimer = 0;
+                            this.slowDuration = 0;
+                            this.slowFactor = 1;
+                        }
+                    }
+                    // Apply temporal dilator slowdown if active (75% slowdown = 0.25 multiplier, or 100% slowdown = 0 if extreme upgrade)
+                    const temporalMultiplier = getTemporalDilatorSpeedMultiplier();
+                    currentEnemySpeed *= temporalMultiplier;
                     // Enemy Speed Balancing per Wave
                     if (!this.isBoss && waveLevel >= 15) {
                         currentEnemySpeed *= 1.20; // Increases speed by 20%
                     }
-
-                    // If enemy is offscreen for all players, make it move faster to catch up to the playable map.
-                    const isOffscreen = this.x < window.viewLeft || this.x > window.viewRight || this.y < window.viewTop || this.y > window.viewBottom;
-                    if (isOffscreen) {
-                        currentEnemySpeed *= 1.45 + Math.min(0.35, waveLevel * 0.01);
+                    // Faster movement when the enemy is outside the current viewport, so it reaches players more quickly.
+                    if (this.x < window.viewLeft || this.x > window.viewRight || this.y < window.viewTop || this.y > window.viewBottom) {
+                        // Increase speed more aggressively when enemy is off-screen so they return faster
+                        currentEnemySpeed *= 2.6;
                     }
 
                     this.x += Math.cos(angle) * currentEnemySpeed;
                     this.y += Math.sin(angle) * currentEnemySpeed;
-                }
 
-                this.attackTimer += deltaTime;
-                this.attackCharge = Math.min(1, this.attackTimer / Math.max(1, this.attackCooldown));
-                if (this.attackTimer >= this.attackCooldown) {
-                    this.attackTimer = 0;
-                    this.attackCooldown = 1500 + Math.random() * 1200;
-                    this.performAttack(closestTarget, validTargets);
+                    if (this.enemyClass === 'tanque' && this.variant === 'resistente') {
+                        this.areaDamageTimer += deltaTime;
+                        if (this.areaDamageTimer >= this.areaDamageCooldown) {
+                            this.areaDamageTimer = 0;
+                            this.applyAreaDamage(validTargets);
+                        }
+                    } else if (this.attackTimer >= this.attackCooldown) {
+                        this.attackTimer = 0;
+                        this.fireAtTarget(closestTarget);
+                    }
                 }
             }
 
-            takeDamage(amount) {
-                this.health -= Math.floor(amount);
-                if (this.health < 0) this.health = 0;
+            applyAreaDamage(validTargets) {
+                if (this.enemyClass !== 'tanque' || this.variant !== 'resistente') return;
+
+                const damage = Math.max(5, Math.floor(this.damage * 0.8));
+                for (const target of validTargets || []) {
+                    if (!target || target.health <= 0) continue;
+                    const dist = Math.sqrt((target.x - this.x) ** 2 + (target.y - this.y) ** 2);
+                    if (dist <= this.radius + target.radius + this.areaDamageRadius) {
+                        target.takeDamage(damage);
+                    }
+                }
+            }
+
+            fireAtTarget(target) {
+                if (!target || !target.health || target.health <= 0) return;
+
+                const baseAngle = Math.atan2(target.y - this.y, target.x - this.x);
+                const projectileRadius = (5 * GAME_SCALE_FACTOR);
+                const projectileDamage = Math.max(5, Math.floor(this.damage * 0.85));
+
+                const createProjectile = (angleOffset = 0, radius = projectileRadius, speed = this.projectileSpeed || 3.2, damage = projectileDamage, color = this.enemyClass === 'tanque' ? '#ff8c00' : (this.enemyClass === 'fragil' ? '#ffd700' : '#ff4d4d'), spawnOffset = 0) => {
+                    const spawnAngle = baseAngle + angleOffset;
+                    projectiles.push({
+                        x: this.x + Math.cos(spawnAngle) * spawnOffset,
+                        y: this.y + Math.sin(spawnAngle) * spawnOffset,
+                        radius,
+                        speed,
+                        angle: spawnAngle,
+                        damage,
+                        color,
+                        type: 'enemy_projectile',
+                        isBasicProjectile: false,
+                        player: null,
+                        enemiesHit: new Set(),
+                        isDuplicate: false,
+                        spawnTime: Date.now(),
+                        trailPoints: [],
+                        maxTrailPoints: 4
+                    });
+                };
+
                 if (this.isBoss) {
-                    console.log(`Chefe ${this.bossTitle} sofreu ${amount} de dano. Vida restante: ${this.health}`);
+                    const directions = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2, Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4];
+                    for (const direction of directions) {
+                        createProjectile(direction - baseAngle, 10 * GAME_SCALE_FACTOR, 1.8, 40, '#8A2BE2');
+                    }
+                } else if (this.enemyClass === 'tanque') {
+                    createProjectile(0, projectileRadius * 2.5, this.projectileSpeed || 3.2, projectileDamage, '#ff8c00');
+                } else if (this.enemyClass === 'fragil' && this.variant === 'dispersor') {
+                    createProjectile(-0.18);
+                    createProjectile(0);
+                    createProjectile(0.18);
+                } else if (this.enemyClass === 'fragil' && this.variant === 'hiperativo') {
+                    const lineStep = Math.max(24 * GAME_SCALE_FACTOR, this.radius * 1.6);
+                    for (let i = 0; i < 5; i++) {
+                        createProjectile(0, projectileRadius, this.projectileSpeed || 3.2, projectileDamage, '#ffd700', (i - 2) * lineStep);
+                    }
+                } else {
+                    createProjectile(0);
+                }
+            }
+
+            takeDamage(amount, source = 'generic') {
+                if (this.isOrbCaptured && source !== 'gravitational_orb') {
+                    return false;
+                }
+
+                let damageValue = Number(amount);
+                if (this.variant === 'escudeiro' && this.shieldActive && damageValue > 0) {
+                    this.shieldActive = false;
+                    return false;
+                }
+                if (this.variant === 'resistente' && damageValue > 0) {
+                    damageValue = Math.max(1, Math.floor(damageValue / 2));
+                }
+
+                this.health -= damageValue;
+                if (this.health < 0) this.health = 0;
+
+                if (damageValue > 0) {
+                    const displayValue = Number.isInteger(damageValue) ? damageValue.toString() : damageValue.toFixed(1);
+                    const popupColor = source === 'laser_slash' ? '#00FFD5' : '#FF6B6B';
+                    if (this.damagePopup) {
+                        this.damagePopup.value = displayValue;
+                        this.damagePopup.timer = 0;
+                        this.damagePopup.color = popupColor;
+                        this.damagePopup.x = this.x;
+                        this.damagePopup.y = this.y;
+                    } else {
+                        this.damagePopup = {
+                            x: this.x,
+                            y: this.y,
+                            value: displayValue,
+                            timer: 0,
+                            duration: 700,
+                            risePixels: 26,
+                            fontSize: 14,
+                            color: popupColor
+                        };
+                    }
+                }
+
+                if (this.isBoss) {
+                    debugLog(`Chefe ${this.bossTitle} sofreu ${damageValue} de dano. Vida restante: ${this.health}`);
                 }
                 return this.health <= 0;
             }
@@ -334,6 +431,32 @@ class Enemy {
                 ctx.lineWidth = 2; // Set global line width for outlines
 
                 ctx.save();
+                if (this.variant === 'escudeiro' && this.shieldActive) {
+                    const shieldPulse = 1 + Math.sin(gameTime / 140) * 0.04;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.radius + 8 * shieldPulse, 0, Math.PI * 2);
+                    ctx.strokeStyle = 'rgba(0, 180, 255, 0.95)';
+                    ctx.lineWidth = 3.2;
+                    ctx.shadowBlur = 12;
+                    ctx.shadowColor = 'rgba(0, 180, 255, 0.9)';
+                    ctx.stroke();
+                    ctx.shadowBlur = 0;
+                }
+
+                if (this.enemyClass === 'tanque' && this.variant === 'resistente') {
+                    const resistantPulse = 1 + Math.sin(gameTime / 180) * 0.03;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.radius + 10 * resistantPulse, 0, Math.PI * 2);
+                    ctx.strokeStyle = 'rgba(180, 60, 255, 0.95)';
+                    ctx.lineWidth = 2.6;
+                    ctx.setLineDash([5, 4]);
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = 'rgba(180, 60, 255, 0.7)';
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                    ctx.shadowBlur = 0;
+                }
+
                 // Adapt drawing for new themes
                 switch (this.theme) {
                     case 'drone': this.drawDrone(); break;
@@ -350,6 +473,29 @@ class Enemy {
                     default: this.drawDefaultSpaceEnemy(); break;
                 }
                 ctx.restore(); // Restore after theme-specific drawing to prevent double stroke or style leakage
+
+                if (this.damagePopup && this.damagePopup.timer < this.damagePopup.duration) {
+                    const popup = this.damagePopup;
+                    const progress = Math.min(1, popup.timer / (popup.duration || 700));
+                    const rise = popup.risePixels || 26;
+                    const y = -(progress * rise) - 8;
+                    const alpha = 1 - progress;
+                    const scale = 1 + (0.18 * (1 - progress));
+
+                    ctx.save();
+                    ctx.globalAlpha = Math.max(0, alpha);
+                    ctx.font = `bold ${Math.round((popup.fontSize || 14) * scale)}px "Press Start 2P", monospace`;
+                    ctx.textAlign = 'center';
+                    ctx.lineWidth = 2;
+                    ctx.strokeStyle = 'rgba(0,0,0,' + (0.8 * alpha) + ')';
+                    ctx.strokeText(popup.value, 0, y);
+                    ctx.shadowColor = popup.color || '#00FFD5';
+                    ctx.shadowBlur = 10 * (1 - progress);
+                    ctx.fillStyle = popup.color || '#00FFD5';
+                    ctx.fillText(popup.value, 0, y);
+                    ctx.shadowBlur = 0;
+                    ctx.restore();
+                }
 
                 // Health Bar (Energy Bar) - drawn after restoring context so it's not rotated
                 const healthPercentage = this.health / this.maxHealth;
@@ -384,15 +530,6 @@ class Enemy {
                     ctx.fillStyle = '#FFD700'; // Gold neon
                     ctx.textAlign = 'center';
                     ctx.fillText(this.bossTitle, 0, healthBarYOffset + 20);
-                }
-
-                // Attack charge effect
-                if (this.attackCharge > 0.1) {
-                    ctx.beginPath();
-                    ctx.arc(0, 0, this.radius + 4 + this.attackCharge * 8, 0, Math.PI * 2);
-                    ctx.strokeStyle = `rgba(255, 210, 120, ${0.16 + this.attackCharge * 0.28})`;
-                    ctx.lineWidth = 2;
-                    ctx.stroke();
                 }
 
                 // Paralysis visual effect
