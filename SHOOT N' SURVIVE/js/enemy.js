@@ -301,6 +301,7 @@ class Enemy {
                         if (this.areaDamageTimer >= this.areaDamageCooldown) {
                             this.areaDamageTimer = 0;
                             this.startAttackAnim('strike');
+                            Sfx.playAt('enemy_stomp', this.x, this.y);
                             this.applyAreaDamage(validTargets);
                         }
                     } else if (this.attackTimer >= this.attackCooldown) {
@@ -390,7 +391,12 @@ class Enemy {
                     });
                 };
 
-                Sfx.playAt(this.isBoss ? 'boss_ring_shot' : 'enemy_shot', this.x, this.y);
+                const shotSound = this.isBoss ? 'boss_ring_shot'
+                    : this.enemyClass === 'tanque' ? 'enemy_shot_heavy'
+                    : this.variant === 'dispersor' ? 'enemy_shot_spread'
+                    : this.variant === 'hiperativo' ? 'enemy_shot_burst'
+                    : 'enemy_shot';
+                Sfx.playAt(shotSound, this.x, this.y, { pitch: this.enemyClass === 'fragil' ? 3 : 0 });
 
                 if (this.isBoss) {
                     const directions = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2, Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4];

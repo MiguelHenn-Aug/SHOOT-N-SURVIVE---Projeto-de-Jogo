@@ -559,10 +559,11 @@ Ao retornar ao menu principal ou iniciar/resetar o jogo, o sistema usa a trilha 
 ### Efeitos sonoros
 
 - Sintetizados em estilo 8 bits por `js/sfx.js`, sem arquivos de audio. Cada receita tem prioridade, intervalo minimo e limite de vozes (`SFX_LIMITS`: no maximo 24 ao mesmo tempo).
-- Cobrem tiros, falta de municao, dano em inimigos, chefes e jogadores, quebra de escudo, habilidades especiais, lendarias, bugigangas, habilidades e derrota dos chefes, queda, reanimacao, nivel e coleta.
+- Cobrem tiros (inclusive um som por tipo de tiro inimigo e o pisao do tanque resistente), cada etapa das habilidades (puxar, soltar, pulsos, fim das bugigangas, lendarias), menus, falta de municao, dano em inimigos, chefes e jogadores, quebra de escudo, habilidades especiais, lendarias, bugigangas, habilidades e derrota dos chefes, queda, reanimacao, nivel e coleta.
 - O navegador so libera audio depois do primeiro clique ou tecla (`Sfx.unlock()`).
 - Menu `MÚSICA E EFEITOS`: volume proprio dos efeitos (padrao 0.6) e botao `LIGAR/DESLIGAR EFEITOS`; `A`/`D` ou setas ajustam o controle selecionado.
-- A pausa cala os efeitos da partida.
+- A pausa cala os efeitos da partida; os sons de interface (receitas com `ui: true`) continuam.
+- Menus: `ui_move` ao mudar a selecao (teclado ou mouse) em `updateSelectedMenuOption()`; cliques e `Enter`/`Esc` passam por um unico ouvinte de `click` com `menuClickSfxId()` (tabela `MENU_CLICK_SFX`). Nao tocar som nos handlers de botao.
 - Sons de novas mecanicas: criar a receita em `SFX_RECIPES` e chamar `Sfx.play(id)` ou `Sfx.playAt(id, x, y)`. Habilidades de chefe usam `BOSS_STAGE_SFX` (por arquetipo) e `BOSS_SFX_VOICE` (por habilidade).
 
 ## Reacoes a dano e derrotas
@@ -722,6 +723,8 @@ O jogo usa fontes:
 26. Efeitos sonoros: atirar, levar dano, quebrar um escudo, usar cada habilidade e bugiganga e enfrentar um chefe; ajustar o volume com mouse e teclado; desligar; pausar deve calar a partida.
 27. Reacoes e derrotas: conferir o clarao nos acertos, a animacao de cada chefe derrotado e a sequencia final antes de `FIM DE JOGO`; repetir com `REDUZIR EFEITOS`.
 28. Chefes: a resistencia comeca em 90% e cai 5 a cada 3 s; os tiros inimigos sao faceis de ver; o `TIRO LETAL` parece uma agulha rosa.
+29. Menus: navegar com teclado e mouse, confirmar, voltar, alternar opcoes, escolher melhoria e pausar/retomar; cada acao toca um unico som. Inimigos: cada tipo de tiro soa diferente.
+30. Habilidades: meteoro causa dano uma vez; o cinturao destroi tiros inimigos; `GRANADA TORNADO` nivel 10 lanca duas granadas; o orbe solta os inimigos uma unica vez.
 
 ## Exemplos concretos do codigo
 
@@ -1274,3 +1277,14 @@ Ao implementar um item, o Claude deve:
   - Comportamento novo: ver "Chefes", "TIRO LETAL" e "Visual em pixel art".
   - Validacao: item 28 da validacao manual.
   - Nova oportunidade: conferir em partidas reais se a resistencia inicial nao alonga demais as lutas.
+
+- [IMPLEMENTADO][SISTEMA DE AUDIO][EFEITOS SONOROS][MENUS] Sons de menu, tiros inimigos e etapas das habilidades
+  - Arquivos: `js/sfx.js`, `js/gameFunctions.js`, `js/enemy.js`, `js/player.js`, `tests/sfx.test.js`.
+  - Comportamento novo: ver "Efeitos sonoros". Volume geral e sons baixos aumentados; a pausa nao corta a interface; o som de meteoro passou do voo para o impacto.
+  - Validacao: item 29 da validacao manual.
+
+- [IMPLEMENTADO][BUGS][COMBATE] Quatro falhas em habilidades
+  - Arquivos: `js/gameFunctions.js`, `js/player.js`, `js/sfx.js`, `tests/ability-fixes.test.js`.
+  - Comportamento novo: o meteoro causa dano (e conta a derrota) uma unica vez; o Cinturao de Asteroides destroi os tiros inimigos; a granada extra do Tornado nivel 10 e disparada, espelhada pelo centro da tela; o Orbe Gravitacional aplica o dano de soltura uma vez e nao captura enquanto desaparece.
+  - Validacao: item 30 da validacao manual.
+  - Nova oportunidade: conferir em partidas reais o equilibrio do meteoro (metade do dano anterior) e do Tornado nivel 10.

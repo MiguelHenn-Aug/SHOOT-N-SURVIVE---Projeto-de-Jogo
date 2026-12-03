@@ -102,7 +102,8 @@ function loadGame(opts = {}) {
 ;globalThis.__game = {
     Enemy, Player, PixelArt, BossAbilities, BOSS_KITS, getBossKit, makeEnemyPalette, ENEMY_ATTACK_ANIM, BOSS_VISUAL_EXTENT,
     Sfx, SFX_RECIPES, SFX_LIMITS, getSfxDuration, BOSS_STAGE_SFX, BOSS_SFX_VOICE, BOSS_ARCHETYPES, HitFx, DAMAGE_FX, BossDefeatFx, BOSS_DEFEAT_FX,
-    activateSpecialAbilityInstantly, revivePlayer,
+    activateSpecialAbilityInstantly, revivePlayer, menuClickSfxId, MENU_CLICK_SFX, updateSelectedMenuOption,
+    set selectedMenuOptionIndex(v) { selectedMenuOptionIndex = v; },
     get victoryPendingMs() { return victoryPendingMs; },
     get bossHazards() { return bossHazards; }, get enemiesDefeatedThisWave() { return enemiesDefeatedThisWave; }, ENEMY_VISUAL_EXTENT, draw, initBackground, setPersistSettingsEnabled,
     get specialEffects() { return specialEffects; }, get particles() { return particles; },

@@ -382,6 +382,7 @@ class Player {
                     this.gadgetState.impulseDashing = false;
                     this.gadgetState.immuneShieldActive = false;
                     this.gadgetState.impulseSpeedBoostActive = this.gadgetState.impulseSpeedBoostEndTime > now;
+                    Sfx.play('gd_impulse_end');
                 }
 
                 if (this.gadgetState.impulseSpeedBoostActive && now >= this.gadgetState.impulseSpeedBoostEndTime) {
@@ -390,6 +391,7 @@ class Player {
 
                 if (this.gadgetState.repairPulseActive && now >= this.gadgetState.repairPulseEndTime) {
                     this.gadgetState.repairPulseActive = false;
+                    Sfx.play('gd_repair_end');
                     this.gadgetState.repairRegenInterval = 1000;
                     this.gadgetState.repairRegenAmount = 1;
                     this.gadgetState.repairRegenTimer = 0;
@@ -416,6 +418,7 @@ class Player {
 
                 if (this.gadgetState.asteroidActive && now >= this.gadgetState.asteroidEndTime) {
                     this.gadgetState.asteroidActive = false;
+                    Sfx.play('gd_asteroid_end');
                 }
 
                 if (this.gadgetState.temporalDilatorActive && now >= this.gadgetState.temporalDilatorEndTime) {
@@ -963,6 +966,11 @@ class Player {
                         const targetAngle = Math.atan2(targetPosition.y - this.y, targetPosition.x - this.x);
                         Sfx.playAt('ab_grenade_throw', this.x, this.y);
                         fireSpecialProjectile(this, 'tornado_grenade_launcher', targetAngle, targetPosition);
+                        const grenade = this.specialAbilities.tornado_grenade;
+                        if (grenade.level >= grenade.maxLevel) {
+                            fireSpecialProjectile(this, 'tornado_grenade_launcher', targetAngle, targetPosition,
+                                { level: grenade.level, initialTargetX: targetPosition.x, initialTargetY: targetPosition.y });
+                        }
                     }
                 }
             }

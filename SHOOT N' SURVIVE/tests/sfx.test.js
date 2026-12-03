@@ -219,3 +219,150 @@ describe('gatilhos de som na partida', () => {
         }
     });
 });
+
+describe('menus e volumes', () => {
+    let g, loaded, heard;
+    beforeEach(() => {
+        loaded = loadGame();
+        g = loaded.game;
+        heard = [];
+    });
+
+    const listen = () => { g.Sfx.play = (id) => { heard.push(id); return true; }; };
+
+    function fakeElement(id, classes, category) {
+        const set = new Set(classes);
+        const el = {
+            id, tagName: 'DIV', scrollIntoView() {}, blur() {},
+            classList: { contains: (c) => set.has(c), add: (c) => set.add(c), remove: (c) => set.delete(c) },
+            getAttribute: (name) => (name === 'data-category' ? category : null)
+        };
+        el.closest = () => el;
+        return el;
+    }
+
+    test('nenhuma receita fica abaixo do audivel', () => {
+        for (const [id, recipe] of Object.entries(g.SFX_RECIPES)) {
+            if (id.startsWith('bs_layer_')) continue;
+            const loudest = Math.max(...recipe.layers.map((l) => l.v * (l.w === 'tri' || l.w === 'sin' ? 0.75 : 1)));
+            assert.ok(loudest >= 0.095, `${id}: ${loudest}`);
+        }
+        assert.ok(g.SFX_LIMITS.headroom >= 0.7);
+    });
+
+    test('sons de interface tocam e continuam durante a pausa', () => {
+        const audio = fakeAudio();
+        let stops = 0;
+        const original = audio.Ctx.prototype.createOscillator;
+        audio.Ctx.prototype.createOscillator = function () { const node = original.call(this); node.stop = () => { stops++; }; return node; };
+        loaded.sandbox.window.AudioContext = audio.Ctx;
+        g.Sfx.unlock();
+        assert.equal(g.Sfx.play('ui_confirm'), true);
+        const scheduled = stops;
+        g.Sfx.setPaused(true);
+        assert.equal(stops, scheduled);
+        for (const id of Object.keys(g.SFX_RECIPES).filter((k) => k.startsWith('ui_'))) assert.equal(g.SFX_RECIPES[id].ui, true, id);
+        g.Sfx.setPaused(false);
+        g.Sfx.reset();
+        g.Sfx.play('shot_p1');
+        const before = stops;
+        g.Sfx.setPaused(true);
+        assert.ok(stops > before);
+    });
+
+    test('cada tipo de botao tem o seu som', () => {
+        const cases = [
+            ['play-game-option', ['menu-option'], null, 'ui_confirm'],
+            ['single-player', ['menu-option'], null, 'ui_start'],
+            ['back-from-accessibility', ['menu-option', 'back-button'], null, 'ui_back'],
+            ['resume-game-option', ['menu-option'], null, 'ui_resume'],
+            ['pause-button', ['menu-option'], null, 'ui_pause'],
+            ['proceed-end-session', ['menu-option'], null, 'ui_end_session'],
+            ['toggle-high-contrast', ['menu-option', 'accessibility-item'], null, 'ui_toggle'],
+            ['', ['ability-select-btn'], null, 'ui_select'],
+            ['', ['upgrade-option-item'], 'basic', 'ui_pick'],
+            ['', ['upgrade-option-item'], 'legendary', null],
+            ['', ['menu-option', 'persist-option'], null, null],
+            ['toggle-sfx', ['menu-button'], null, null]
+        ];
+        for (const [id, classes, category, expected] of cases) {
+            assert.equal(g.menuClickSfxId(fakeElement(id, classes, category)), expected, `${id} ${classes}`);
+        }
+        assert.equal(g.menuClickSfxId({ closest: () => null }), null);
+        Object.values(g.MENU_CLICK_SFX).filter(Boolean).forEach((id) => assert.ok(g.SFX_RECIPES[id], id));
+    });
+
+    test('mudar a selecao toca uma vez; abrir o menu e silencioso', () => {
+        listen();
+        const options = [fakeElement('a', ['menu-option']), fakeElement('b', ['menu-option'])];
+        g.selectedMenuOptionIndex = 0;
+        g.updateSelectedMenuOption(options, true);
+        assert.deepEqual(heard, []);
+        g.selectedMenuOptionIndex = 1;
+        g.updateSelectedMenuOption(options);
+        g.updateSelectedMenuOption(options);
+        assert.deepEqual(heard, ['ui_move']);
+    });
+});
+
+describe('tiros inimigos e etapas das habilidades', () => {
+    let g, loaded, player, heard;
+    beforeEach(() => {
+        loaded = loadGame();
+        g = loaded.game;
+        heard = [];
+        g.Sfx.play = (id) => { heard.push(id); return true; };
+        g.Sfx.playAt = (id) => { heard.push(id); return true; };
+        g.Game.start(true);
+        [player] = g.players;
+        player.x = 1000; player.y = 1000;
+        Object.assign(loaded.sandbox.window, { viewLeft: 0, viewRight: 2000, viewTop: 0, viewBottom: 2000 });
+    });
+    afterEach(() => g.Game.returnToMenu());
+
+    test('cada tipo de inimigo tem o seu som de tiro', () => {
+        const cases = [
+            ['normal', 'normal', 'enemy_shot'], ['tank', 'resistente', 'enemy_shot_heavy'],
+            ['fragile', 'dispersor', 'enemy_shot_spread'], ['fragile', 'hiperativo', 'enemy_shot_burst'],
+            ['fragile', 'atirador', 'enemy_shot']
+        ];
+        for (const [type, variant, id] of cases) {
+            const enemy = new g.Enemy(700, 1000, false, type, { variant });
+            heard.length = 0;
+            enemy.fireAtTarget(player);
+            assert.deepEqual(heard, [id], variant);
+        }
+    });
+
+    test('bugigangas avisam quando o efeito acaba', () => {
+        const past = Date.now() - 1;
+        Object.assign(player.gadgetState, {
+            impulseDashing: true, impulseEndTime: past, repairPulseActive: true, repairPulseEndTime: past,
+            asteroidActive: true, asteroidEndTime: past
+        });
+        player.updateGadgetState(16);
+        player.updateGadgetState(16);
+        for (const id of ['gd_impulse_end', 'gd_repair_end', 'gd_asteroid_end']) assert.equal(heard.filter((h) => h === id).length, 1, id);
+    });
+
+    test('clonagem e potencializador tem som', () => {
+        player.legendaryAbilitiesLevels.clone_shots = 1;
+        g.fireBasicProjectiles(player, 0);
+        assert.ok(heard.includes('lg_clone_shot'));
+        player.legendaryAbilitiesLevels.potentializer = 1;
+        player.specialAbilities.zap.level = 0;
+        g.applySpecialUpgrade('zap', player);
+        assert.ok(heard.includes('lg_potentializer'));
+    });
+
+    test('meteoro so toca no impacto', () => {
+        const meteor = { type: 'meteor', x: 1000, y: 700, angle: 0, speed: 1, radius: 8, damage: 1, color: '#fff', player, enemiesHit: new Set(), homingRange: 400, trailPoints: [], spawnTime: Date.now() };
+        g.setEnemies([new g.Enemy(1300, 700, false, 'tank')]);
+        g.setProjectiles([meteor]);
+        for (let i = 0; i < 5; i++) g.update(16);
+        assert.equal(heard.includes('meteor_hit'), false);
+        meteor.x = g.enemies[0].x; meteor.y = g.enemies[0].y;
+        g.update(16);
+        assert.ok(heard.includes('meteor_hit'), String(heard));
+    });
+});

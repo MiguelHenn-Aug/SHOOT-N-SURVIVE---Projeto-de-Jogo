@@ -247,6 +247,8 @@
             if (!isDuplicateProjectile) {
                 const speedyPitch = Math.round(((player.speedyTriggerBonusShotsPerSec || 0) / 3.5) * 3);
                 Sfx.play(isVenomousThisVolley ? 'lg_venom_shot' : (player.playerNumber === 1 ? 'shot_p1' : 'shot_p2'), { pitch: speedyPitch });
+            } else {
+                Sfx.play('lg_clone_shot');
             }
 
             for (let i = 0; i < shotCount; i++) {
@@ -330,8 +332,11 @@
 
                 // GRANADA VORTEX max level clone logic: mirror the second grenade's target and keep the vortex behavior.
                 if (originalProjectileInfo && originalProjectileInfo.level === player.specialAbilities.tornado_grenade.maxLevel) {
-                    targetX = canvas.width - originalProjectileInfo.initialTargetX;
-                    targetY = canvas.height - originalProjectileInfo.initialTargetY;
+                    const hasView = window.viewRight > window.viewLeft;
+                    const centerX = hasView ? (window.viewLeft + window.viewRight) / 2 : player.x;
+                    const centerY = hasView ? (window.viewTop + window.viewBottom) / 2 : player.y;
+                    targetX = 2 * centerX - originalProjectileInfo.initialTargetX;
+                    targetY = 2 * centerY - originalProjectileInfo.initialTargetY;
                 }
 
                 const computedAngle = Math.atan2(targetY - player.y, targetX - player.x);
@@ -721,8 +726,10 @@
                     // If no specific menu is open, and game is running, toggle pause
                     if (document.getElementById('pause-menu').style.display === 'flex') {
                         hidePauseMenu();
+                        Sfx.play('ui_resume');
                     } else {
                         showPauseMenu();
+                        Sfx.play('ui_pause');
                     }
                 }
             }
@@ -743,7 +750,35 @@
         });
 
         // Function to update the visual selection in menus
-        function updateSelectedMenuOption(options) {
+        let lastMenuSelection = null;
+
+        // Som de cada elemento clicavel dos menus (null = sem som proprio aqui)
+        const MENU_CLICK_SFX = Object.freeze({
+            'single-player': 'ui_start',
+            'multi-player': 'ui_start',
+            'pause-button': 'ui_pause',
+            'resume-game-option': 'ui_resume',
+            'cancel-end-session': 'ui_back',
+            'proceed-end-session': 'ui_end_session',
+            'toggle-music': 'ui_toggle',
+            'toggle-sfx': null // ja toca a previa dos efeitos
+        });
+
+        function menuClickSfxId(target) {
+            const el = target && target.closest ? target.closest('.menu-option, .menu-button, .ability-select-btn, .upgrade-option-item') : null;
+            if (!el) return null;
+            const has = (name) => el.classList.contains(name);
+            // caixas de selecao tocam no evento "change"; o rotulo de equipamento nao e clicavel
+            if (has('persist-option') || has('equipment-ability-label')) return null;
+            if (Object.prototype.hasOwnProperty.call(MENU_CLICK_SFX, el.id)) return MENU_CLICK_SFX[el.id];
+            if (has('ability-select-btn')) return 'ui_select';
+            if (has('upgrade-option-item')) return el.getAttribute('data-category') === 'legendary' ? null : 'ui_pick';
+            if (has('back-button')) return 'ui_back';
+            if (has('accessibility-item')) return 'ui_toggle';
+            return 'ui_confirm';
+        }
+
+        function updateSelectedMenuOption(options, silent = false) {
             options.forEach((option, index) => {
                 option.classList.remove('selected');
                 // Remove focus from input elements when navigating with keys
@@ -753,6 +788,10 @@
             });
             if (options[selectedMenuOptionIndex]) {
                 options[selectedMenuOptionIndex].classList.add('selected');
+                if (options[selectedMenuOptionIndex] !== lastMenuSelection) {
+                    lastMenuSelection = options[selectedMenuOptionIndex];
+                    if (!silent) Sfx.play('ui_move');
+                }
                 // Ensure the selected option is visible if the menu is scrollable
                 options[selectedMenuOptionIndex].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
             }
@@ -774,10 +813,14 @@
                 option.addEventListener('mouseout', () => {
                     option.classList.remove('selected');
                 });
+                // "mouseleave" ignora a passagem entre filhos: voltar ao item toca de novo
+                option.addEventListener('mouseleave', () => {
+                    if (lastMenuSelection === option) lastMenuSelection = null;
+                });
             });
             updateSelectedMenuOption(options.filter(option => 
                 option.offsetParent !== null && !option.disabled && (option.tagName !== 'INPUT' || (option.type !== 'text' && option.type !== 'file'))
-            ));
+            ), true);
         }
 
         // Event listeners for menus
@@ -955,6 +998,12 @@
         // Browsers only allow audio after a user gesture
         ['pointerdown', 'keydown'].forEach((type) => window.addEventListener(type, () => Sfx.unlock(), { capture: true }));
 
+        // Na fase de bolha: toca depois da acao do proprio botao (que pode pausar o jogo)
+        document.addEventListener('click', (event) => {
+            const id = menuClickSfxId(event.target);
+            if (id) Sfx.play(id);
+        });
+
         /**
          * Pauses all default background music tracks.
          */
@@ -1054,6 +1103,7 @@
             if (currentMusic) {
                 currentMusic.volume = volume;
             }
+            Sfx.play('ui_tick');
             saveSettings();
         });
 
@@ -1076,6 +1126,7 @@
         musicFileInput.addEventListener('change', (event) => {
             const file = event.target.files[0];
             if (file) {
+                Sfx.play('ui_confirm');
                 // If music was disabled, re-enable it when a new file is loaded
                 if (toggleMusicButton.textContent === 'LIGAR MÚSICA') {
                     toggleMusicButton.textContent = 'DESLIGAR MÚSICA';
@@ -1176,10 +1227,12 @@
         const player2NameInput = document.getElementById('player2-name-input');
 
         player1ImageInput.addEventListener('change', (event) => {
+            Sfx.play('ui_confirm');
             loadPlayerImage(event, 'player1');
         });
 
         player2ImageInput.addEventListener('change', (event) => {
+            Sfx.play('ui_confirm');
             loadPlayerImage(event, 'player2');
         });
 
@@ -1326,7 +1379,10 @@
         }
 
         persistCheckboxes.forEach((box) => {
-            box.addEventListener('change', () => setPersistSettingsEnabled(box.checked));
+            box.addEventListener('change', () => {
+                setPersistSettingsEnabled(box.checked);
+                Sfx.play(box.checked ? 'ui_toggle_on' : 'ui_toggle_off');
+            });
         });
 
         // Pixel art version of a chosen image (null when the canvas cannot be exported)
@@ -1834,6 +1890,7 @@
                         projectile.currentDistance = distance(projectile.initialX, projectile.initialY, projectile.x, projectile.y);
                         if (projectile.currentDistance >= projectile.maxDistance) {
                             projectile.returning = true;
+                            Sfx.playAt('ab_boomerang_turn', projectile.x, projectile.y);
                             projectile.returnTargetX = projectile.player.x;
                             projectile.returnTargetY = projectile.player.y;
                             // Reset enemiesHit when tactical_boomerang starts returning so it can hit them again
@@ -2050,7 +2107,6 @@
                     projectile.y += Math.sin(projectile.angle) * laserAdjustedSpeed;
 
                 } else if (projectile.type === 'meteor') {
-                    Sfx.playAt('meteor_hit', projectile.x, projectile.y);
                     let targetEnemy = null;
                     let closestDist = projectile.homingRange || 140;
                     for (const enemy of enemies) {
@@ -2159,6 +2215,8 @@
                                 const distEffect = Math.sqrt(dxEffect * dxEffect + dyEffect * dyEffect);
                                 if (distEffect < projectile.radius + effect.radius) {
                                     destroyedByAbility = true;
+                                    removedThisFrame = true;
+                                    Sfx.playAt('gd_asteroid_block', projectile.x, projectile.y);
                                     break;
                                 }
                             }
@@ -2236,7 +2294,11 @@
                                 const owner = projectile.player;
                                 const now = Date.now();
                                 owner.speedyTriggerLastHitTime = now;
-                                owner.speedyTriggerBonusShotsPerSec = Math.min(3.5, (owner.speedyTriggerBonusShotsPerSec || 0) + 0.1);
+                                const previousBonus = owner.speedyTriggerBonusShotsPerSec || 0;
+                                owner.speedyTriggerBonusShotsPerSec = Math.min(3.5, previousBonus + 0.1);
+                                const newBonus = owner.speedyTriggerBonusShotsPerSec;
+                                if (newBonus >= 3.5 && previousBonus < 3.5) Sfx.play('lg_speedy_max');
+                                else if (Math.floor(newBonus + 1e-6) > Math.floor(previousBonus + 1e-6)) Sfx.play('lg_speedy_up', { pitch: Math.floor(newBonus + 1e-6) * 2 });
                             }
 
                             // --- Projectile specific hit behavior (removal or continued action) ---
@@ -2246,11 +2308,7 @@
                                 specialEffects.push({ type: 'plasma', x: projectile.x, y: projectile.y, radius: (projectile.player.specialAbilities.plasma_explosion.baseRadius * 0.35 * (1 + 0.15 * projectile.player.specialAbilities.plasma_explosion.level)), damage: calculateSpecialAbilityDamage(projectile.player, 'plasma_area'), timer: 0, duration: projectile.player.specialAbilities.plasma_explosion.baseDuration + (projectile.player.specialAbilities.plasma_explosion.level - 1) * 1000, player: projectile.player, damageInterval: 500, lastDamageTime: now, hitEnemies: new Set() });
                                 removedThisFrame = true; // Explosive projectiles always disappear on hit
                             } else if (projectile.type === 'meteor') {
-                                const enemyDied = enemy.takeDamage(projectile.damage);
-                                if (enemyDied) {
-                                    enemy.isDead = true;
-                                    handleEnemyDefeat(enemy, projectile.player);
-                                }
+                                Sfx.playAt('meteor_hit', enemy.x, enemy.y);
                                 removedThisFrame = true;
                             } else if (projectile.type === 'zap') {
                                 // ZAP ricochet logic
@@ -2292,6 +2350,7 @@
                                     }
                                 }
                             } else if (projectile.type === 'lethal_shot') {
+                                Sfx.playAt('ab_lethal_pierce', enemy.x, enemy.y);
                                 if (projectile.player && projectile.player.health > 0) {
                                     const lethalHealAmount = 1 + Math.max(0, (projectile.player.specialAbilities?.lethal_shot?.level || 1) - 1);
                                     projectile.player.health = Math.min(projectile.player.maxHealth, projectile.player.health + lethalHealAmount);
@@ -2513,6 +2572,7 @@
                     }
                     // Handle gravitational_orb release immediately (but keep visual until fade completes)
                     if (effect.type === 'gravitational_orb' && effect.attachedEnemies) {
+                        if (effect.attachedEnemies.length > 0) Sfx.playAt('ab_orb_release', effect.x, effect.y);
                         for (let a = effect.attachedEnemies.length - 1; a >= 0; a--) {
                             const attach = effect.attachedEnemies[a];
                             const enemy = attach.enemy;
@@ -2529,6 +2589,7 @@
                                 }
                             }
                         }
+                        effect.attachedEnemies.length = 0;
                     }
                     // If already in fading phase, advance fade and remove when done
                     if (effect.fading) {
@@ -2590,12 +2651,15 @@
                     }
                     effect.lastDamageTime = now;
                     if (effect.type === 'plasma' || effect.type === 'venom_trail') {
+                        const burnPitch = effect.type === 'venom_trail' ? -5 : 0;
+                        if (effect.hitEnemies.size > 0) Sfx.playAt('ab_burn_tick', effect.x, effect.y, { pitch: burnPitch });
                         effect.hitEnemies.clear(); 
                     }
                 } else if (effect.type === 'tornado_grenade') {
                     if (now - effect.lastDamageTime >= 500) {
                         effect.lastDamageTime = now;
                         effect.hitEnemies.clear();
+                        Sfx.playAt('ab_vortex_pulse', effect.x, effect.y);
                         for (let j = enemies.length - 1; j >= 0; j--) {
                             const enemy = enemies[j];
                             if (enemy.isDead) continue;
@@ -2750,6 +2814,7 @@
                     }
 
                     if (effect.distanceTraveled >= effect.maxDistance) {
+                        if (effect.attachedEnemies.length > 0) Sfx.playAt('ab_push_release', effect.x, effect.y);
                         for (let k = effect.attachedEnemies.length - 1; k >= 0; k--) {
                             const enemy = effect.attachedEnemies[k];
                             if (enemy && !enemy.isDead) {
@@ -2782,7 +2847,7 @@
 
 
                             // Handle enemy interactions: attach hit enemies to the orb
-                        for (let j = enemies.length - 1; j >= 0; j--) {
+                        for (let j = enemies.length - 1; j >= 0 && !effect.fading; j--) {
                             const enemy = enemies[j];
                             if (enemy.isDead) continue;
                             if (enemy.isBoss) continue;
@@ -2806,6 +2871,7 @@
                                     enemy.isOrbCaptured = true;
                                     enemy.orbCapturingEffect = effect;
                                     effect.attachedEnemies.push(attach);
+                                    Sfx.playAt('ab_orb_grab', enemy.x, enemy.y);
                                 }
                             }
                         }
@@ -3647,6 +3713,8 @@
         // Function to hide the title screen and show the main menu
         function hideTitleScreen() {
             const titleScreen = document.getElementById('title-screen');
+            if (titleScreen.style.display === 'none') return; // o mesmo gesto chega aqui duas vezes
+            Sfx.play('ui_start');
             // Remove the fade-out class immediately to ensure the element can be hidden
             // Even if the animation itself is not working for some reason.
             titleScreen.classList.remove('fade-out-effect'); 
@@ -4266,6 +4334,7 @@
                 const delay = ci * (animDuration + gapAfter);
                 setTimeout(() => {
                     card.classList.add('flip-in');
+                    Sfx.play('ui_card', { pitch: ci * 2 });
                 }, delay);
             });
             // Force fixed positioning and high z-index so the menu always appears centered
@@ -4495,6 +4564,7 @@
                         targetPlayer.damage += 10;
                         targetPlayer.potentializerBonusDamage = Math.min(maxPotentializerBonus, (targetPlayer.potentializerBonusDamage || 0) + 10);
                         targetPlayer.potentializerUnlockedAbilityIds[type] = true;
+                        Sfx.play('lg_potentializer');
                     }
                 }
                 
