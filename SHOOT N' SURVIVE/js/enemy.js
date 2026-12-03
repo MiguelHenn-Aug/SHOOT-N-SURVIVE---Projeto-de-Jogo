@@ -20,43 +20,26 @@ function getEnemyThemeForWave(wave) {
 
 // Atributos base (vida/dano/velocidade/recarga/projétil) de inimigos comuns por classe e onda
 function getEnemyClassBaseStats(enemyClass, wave) {
+    const stats = BALANCE.enemies.classes[enemyClass] || BALANCE.enemies.classes.comum;
     const waveFactor = Math.max(0, wave - 1);
-    const damageBonusPer5Waves = Math.floor(waveFactor / 5);
-    if (enemyClass === 'tanque') {
-        const preWave10Bonus = Math.min(waveFactor, 9) * 10;
-        const postWave10Bonus = Math.max(0, wave - 10) * 14;
-        return { health: 40 + preWave10Bonus + postWave10Bonus, damage: 18 + (damageBonusPer5Waves * 4), speed: 0.7, attackCooldown: 3000, projectileSpeed: 2.4 };
-    } else if (enemyClass === 'fragil') {
-        const preWave10Bonus = Math.min(waveFactor, 9) * 4;
-        const postWave10Bonus = Math.max(0, wave - 10) * 5;
-        return { health: 20 + preWave10Bonus + postWave10Bonus, damage: 17 + (damageBonusPer5Waves * 5), speed: 1.2, attackCooldown: 1500, projectileSpeed: 5.4 };
-    }
-    const preWave10Bonus = Math.min(waveFactor, 9) * 4;
-    const postWave10Bonus = Math.max(0, wave - 10) * 6;
-    return { health: 25 + preWave10Bonus + postWave10Bonus, damage: 15 + (damageBonusPer5Waves * 3), speed: 1.0, attackCooldown: 2500, projectileSpeed: 2.8 };
+    return {
+        health: stats.health + Math.min(waveFactor, 9) * stats.healthEarly + Math.max(0, wave - 10) * stats.healthLate,
+        damage: stats.damage + Math.floor(waveFactor / 5) * stats.damageStep,
+        speed: stats.speed,
+        attackCooldown: stats.attackCooldown,
+        projectileSpeed: stats.projectileSpeed
+    };
 }
 
 // Multiplicador de velocidade por tema (inimigos comuns)
 function getThemeSpeedMultiplier(theme) {
-    switch (theme) {
-        case 'drone': return 0.95;
-        case 'robotSentinel': return 0.9;
-        case 'spaceThief': return 1.08;
-        case 'galacticPirate': return 0.85;
-        case 'invaderAlien': return 1.0;
-        case 'otherworldlyBeast': return 0.8;
-        case 'intergalacticHunter': return 1.05;
-        case 'universeSentinel': return 0.75;
-        case 'voidWarrior': return 0.95;
-        case 'voidBeast': return 0.85;
-        default: return 1;
-    }
+    return BALANCE.enemies.themeSpeed[theme] || 1;
 }
 
 // Escalamento final compartilhado pelo construtor de Enemy e por estimateCommonEnemyStats.
 // (Nesta versão a vida do inimigo não recebe contribuição do nível do jogador.)
 function scaleEnemyHealth(baseHealth, playerLevelHealthContribution = 0) {
-    return Math.max(25, Math.floor(baseHealth + playerLevelHealthContribution));
+    return Math.max(BALANCE.enemies.minHealth, Math.floor(baseHealth + playerLevelHealthContribution));
 }
 function scaleEnemyDamage(baseDamage) {
     return Math.floor(baseDamage);
@@ -72,14 +55,14 @@ function estimateCommonEnemyStats(wave, highestPlayerLevel) {
 }
 
 class Enemy {
-            constructor(x, y, isBoss = false, subtype = 'normal') {
+            constructor(x, y, isBoss = false, subtype = 'normal', options = {}) {
                 this.x = x;
                 this.y = y;
                 this.id = Date.now() + Math.random();
                 this.isBoss = isBoss;
                 this.type = isBoss ? 'boss' : 'normal';
                 this.subtype = isBoss ? 'boss' : subtype;
-                this.expValue = isBoss ? 50 : 1;
+                this.expValue = isBoss ? BALANCE.boss.expValue : BALANCE.enemies.expValue;
                 this.lastHitProjectileColor = 'rgba(150, 150, 150, 0.8)'; // Default impact color
                 this.animationTimer = Math.random() * 1000; // Still used for random starting positions of static elements
                 this.paralyzed = false;
@@ -98,6 +81,19 @@ class Enemy {
                 this.slowDuration = 0;
                 this.slowFactor = 1;
                 this.damagePopup = null;
+
+                // Boss summons and structures
+                this.isSummon = !!options.summon;
+                this.isStatic = !!options.isStatic;
+                this.model = options.model || null;
+                if (this.isSummon) this.expValue = 0;
+                // Attack animation state (visual only)
+                this.facing = Math.PI / 2;
+                this.anim = { state: 'idle', t: 0 };
+                this.contactAnimT = 0;
+                this.contactAngle = 0;
+                this.shieldBreakT = 0;
+                this.bossAI = null;
 
                 // Determine enemy class and variant for non-boss enemies
                 this.enemyClass = isBoss ? 'boss' : (this.subtype === 'tank' ? 'tanque' : (this.subtype === 'fragil' ? 'fragil' : 'comum'));
@@ -119,31 +115,34 @@ class Enemy {
                     }
                 }
 
+                if (options.variant) this.variant = options.variant;
+
                 // Updated enemy themes based on wave level
-                this.theme = getEnemyThemeForWave(waveLevel);
+                this.theme = options.theme || getEnemyThemeForWave(waveLevel);
                 if (this.theme === 'chaosLord') { // Final boss wave
                     this.isBoss = true; // Ensure it's a boss
                 }
 
-                // Random colors for ships/parts (more neutral, with some vibrant touches)
-                this.hullColor = this.getRandomShipColors(0.7); // More neutral
-                this.engineColor = this.getRandomShipColors(0.9); // More vibrant
-                this.weaponColor = this.getRandomShipColors(0.9); // More vibrant
-                this.shieldColor = this.getRandomShipColors(0.8); // Slightly more neutral
-                this.sensorColor = this.getRandomShipColors(0.95); // Very vibrant
+                // Colors: theme family, shifted by class and varied by a per-enemy seed
+                this.paletteSeed = Math.random();
+                Object.assign(this, makeEnemyPalette(this.theme, this.enemyClass, this.variant, this.paletteSeed, this.isBoss));
 
                 // Base stats before subtype/boss adjustments
                 let baseRadius, baseHealth, baseDamage, baseSpeed, attackCooldown, projectileSpeed;
 
                 if (isBoss) {
                     baseRadius = (25 * 3.5) * 0.8 * 1.2; // 20% larger bosses
-                    baseHealth = 700 + (bossCount * 700);
-                    const bossWaveBonus = Math.floor(Math.max(0, waveLevel - 1) / 5) * 4;
-                    baseDamage = 35 + bossWaveBonus;
-                    baseSpeed = 0.7 * 1.35;
-                    attackCooldown = 2400;
-                    projectileSpeed = 4.8;
+                    baseHealth = BALANCE.boss.health + (bossCount * BALANCE.boss.healthPerBoss);
+                    const bossWaveBonus = Math.floor(Math.max(0, waveLevel - 1) / 5) * BALANCE.boss.damageStep;
+                    baseDamage = BALANCE.boss.damage + bossWaveBonus;
+                    baseSpeed = BALANCE.boss.speed;
+                    attackCooldown = BALANCE.boss.attackCooldown;
+                    projectileSpeed = BALANCE.boss.projectileSpeed;
                     this.bossTitle = "";
+                    if (this.theme === 'chaosLord') {
+                        baseHealth = BALANCE.chaosLord.health;
+                        baseDamage = BALANCE.chaosLord.damage;
+                    }
                 } else {
                     let sizeFactor = 1.0;
                     if (this.enemyClass === 'tanque') {
@@ -190,7 +189,7 @@ class Enemy {
                     }
                 }
 
-                this.attackCooldown = (attackCooldown || 1500) + 1000;
+                this.attackCooldown = (attackCooldown || 1500) + BALANCE.enemies.extraAttackCooldownMs;
                 this.attackTimer = 0;
                 this.projectileSpeed = projectileSpeed || 3.2;
                 this.shieldActive = this.variant === 'escudeiro';
@@ -200,48 +199,23 @@ class Enemy {
 
                 this.health = scaleEnemyHealth(baseHealth, playerLevelHealthContribution);
                 this.damage = scaleEnemyDamage(baseDamage);
-                this.speed = (baseSpeed + (waveLevel * 0.015)) * 1.25;
+                this.speed = (baseSpeed + (waveLevel * BALANCE.enemies.speedPerWave)) * BALANCE.enemies.speedScale;
 
-                this.radius = baseRadius;
+                if (options.health) this.health = options.health;
+                if (options.damage !== undefined) this.damage = options.damage;
+                if (options.title) this.bossTitle = options.title;
+                if (this.isStatic) this.shieldActive = false;
+
+                this.radius = baseRadius * (options.radiusScale || 1);
                 this.maxHealth = this.health;
                 this.isDead = false;
             }
 
-            // Function to get more neutral colors, with options for more vibrant colors
-            getRandomShipColors(neutralityFactor = 1) {
-                // Define a base color palette that includes neutral and some vibrant colors
-                const baseColors = [
-                    // Neutral/Technological
-                    [150, 150, 150], // Gray
-                    [100, 100, 120], // Dark bluish-gray
-                    [80, 80, 80],   // Dark gray
-                    [180, 180, 180], // Light gray
-                    [60, 70, 80],   // Grayish navy blue
-
-                    // Vibrant/Accentuated
-                    [0, 255, 255],   // Cyan (vibrant)
-                    [255, 0, 255],   // Magenta (vibrant)
-                    [255, 255, 0],   // Yellow (vibrant)
-                    [0, 255, 0],     // Green (vibrant)
-                    [255, 165, 0],   // Orange (vibrant)
-                    [128, 0, 128],   // Purple (vibrant)
-                    [255, 69, 0]     // Orange-red (vibrant)
-                ];
-
-                const chosenColor = baseColors[Math.floor(Math.random() * baseColors.length)];
-
-                // Apply the neutrality factor: the smaller it is, the closer the color gets to gray
-                // This is done by mixing the original color with a neutral gray
-                const neutralGray = 128; // A medium gray value
-                const r = chosenColor[0] * neutralityFactor + neutralGray * (1 - neutralityFactor);
-                const g = chosenColor[1] * neutralityFactor + neutralGray * (1 - neutralityFactor);
-                const b = chosenColor[2] * neutralityFactor + neutralGray * (1 - neutralityFactor);
-
-                return `rgb(${Math.floor(r)}, ${Math.floor(g)}, ${Math.floor(b)})`;
-            }
-
             update(targets, deltaTime) {
                 this.animationTimer += 1;
+                this.tickAttackAnim(deltaTime);
+                if (this.paralyzed || this.attachedToPush) this.resetAttackAnim();
+                if (this.isStatic) return;
                 if (this.attachedToPush) {
                     return; // Movement is handled by the push barrier effect
                 }
@@ -256,7 +230,10 @@ class Enemy {
 
                 const validTargets = Array.isArray(targets) ? targets.filter(t => t && t.health > 0) : [];
                 
-                if (validTargets.length === 0) return;
+                if (validTargets.length === 0) {
+                    this.resetAttackAnim();
+                    return;
+                }
 
                 let closestTarget = null;
                 let minDist = Infinity;
@@ -273,8 +250,11 @@ class Enemy {
                 }
 
                 if (closestTarget) {
-                    this.attackTimer += deltaTime;
+                    // While a boss ability is running, the basic attack waits
+                    const casting = !!(this.bossAI && this.bossAI.active);
+                    if (!casting) this.attackTimer += deltaTime;
                     const angle = Math.atan2(closestTarget.y - this.y, closestTarget.x - this.x);
+                    this.facing = angle;
                     
                     let currentEnemySpeed = this.speed;
                     if (this.slowed) {
@@ -291,29 +271,67 @@ class Enemy {
                     const temporalMultiplier = getTemporalDilatorSpeedMultiplier();
                     currentEnemySpeed *= temporalMultiplier;
                     // Enemy Speed Balancing per Wave
-                    if (!this.isBoss && waveLevel >= 15) {
-                        currentEnemySpeed *= 1.20; // Increases speed by 20%
+                    if (!this.isBoss && waveLevel >= BALANCE.enemies.lateWave) {
+                        currentEnemySpeed *= BALANCE.enemies.lateWaveSpeedMultiplier;
                     }
                     // Faster movement when the enemy is outside the current viewport, so it reaches players more quickly.
                     if (this.x < window.viewLeft || this.x > window.viewRight || this.y < window.viewTop || this.y > window.viewBottom) {
                         // Increase speed more aggressively when enemy is off-screen so they return faster
-                        currentEnemySpeed *= 2.6;
+                        currentEnemySpeed *= BALANCE.enemies.offscreenSpeedMultiplier;
                     }
 
-                    this.x += Math.cos(angle) * currentEnemySpeed;
-                    this.y += Math.sin(angle) * currentEnemySpeed;
+                    if (!(this.bossAI && this.bossAI.rooted)) {
+                        this.x += Math.cos(angle) * currentEnemySpeed;
+                        this.y += Math.sin(angle) * currentEnemySpeed;
+                    }
+
+                    if (casting) return;
+                    const windup = getAttackAnimConfig(this).windup;
+                    const stomps = this.enemyClass === 'tanque' && this.variant === 'resistente';
+                    const charged = stomps
+                        ? this.areaDamageTimer + deltaTime >= this.areaDamageCooldown - windup
+                        : this.attackTimer >= this.attackCooldown - windup;
+                    if (charged && this.anim.state === 'idle') this.startAttackAnim('windup');
 
                     if (this.enemyClass === 'tanque' && this.variant === 'resistente') {
                         this.areaDamageTimer += deltaTime;
                         if (this.areaDamageTimer >= this.areaDamageCooldown) {
                             this.areaDamageTimer = 0;
+                            this.startAttackAnim('strike');
                             this.applyAreaDamage(validTargets);
                         }
                     } else if (this.attackTimer >= this.attackCooldown) {
                         this.attackTimer = 0;
+                        this.startAttackAnim('strike');
                         this.fireAtTarget(closestTarget);
                     }
                 }
+            }
+
+            startAttackAnim(state) {
+                this.anim.state = state;
+                this.anim.t = 0;
+            }
+
+            resetAttackAnim() {
+                if (this.anim.state !== 'idle') this.startAttackAnim('idle');
+            }
+
+            tickAttackAnim(deltaTime) {
+                if (this.contactAnimT > 0) this.contactAnimT = Math.max(0, this.contactAnimT - deltaTime);
+                if (this.shieldBreakT > 0) this.shieldBreakT = Math.max(0, this.shieldBreakT - deltaTime);
+                if (this.anim.state === 'idle') return;
+                const cfg = getAttackAnimConfig(this);
+                this.anim.t += deltaTime;
+                if (this.anim.state === 'strike' && this.anim.t >= cfg.strike) this.startAttackAnim('recover');
+                else if (this.anim.state === 'recover' && this.anim.t >= cfg.recover) this.startAttackAnim('idle');
+            }
+
+            // Lunge shown when the body hits a player
+            triggerContactAnim(target) {
+                if (this.contactAnimT > 0) return;
+                this.contactAnimT = ENEMY_CONTACT_ANIM.lunge + ENEMY_CONTACT_ANIM.back;
+                this.contactAngle = Math.atan2(target.y - this.y, target.x - this.x);
             }
 
             applyAreaDamage(validTargets) {
@@ -384,8 +402,16 @@ class Enemy {
                 }
 
                 let damageValue = Number(amount);
+                if (typeof BossAbilities !== 'undefined' && damageValue > 0) {
+                    damageValue *= BossAbilities.damageTakenMultiplier(this);
+                    if (damageValue <= 0) {
+                        this.showDamagePopup('IMUNE', '#BFEFFF');
+                        return false;
+                    }
+                }
                 if (this.variant === 'escudeiro' && this.shieldActive && damageValue > 0) {
                     this.shieldActive = false;
+                    this.shieldBreakT = SHIELD_BREAK_MS;
                     return false;
                 }
                 if (this.variant === 'resistente' && damageValue > 0) {
@@ -397,25 +423,7 @@ class Enemy {
 
                 if (damageValue > 0) {
                     const displayValue = Number.isInteger(damageValue) ? damageValue.toString() : damageValue.toFixed(1);
-                    const popupColor = source === 'laser_slash' ? '#00FFD5' : '#FF6B6B';
-                    if (this.damagePopup) {
-                        this.damagePopup.value = displayValue;
-                        this.damagePopup.timer = 0;
-                        this.damagePopup.color = popupColor;
-                        this.damagePopup.x = this.x;
-                        this.damagePopup.y = this.y;
-                    } else {
-                        this.damagePopup = {
-                            x: this.x,
-                            y: this.y,
-                            value: displayValue,
-                            timer: 0,
-                            duration: 700,
-                            risePixels: 26,
-                            fontSize: 14,
-                            color: popupColor
-                        };
-                    }
+                    this.showDamagePopup(displayValue, source === 'laser_slash' ? '#00FFD5' : '#FF6B6B');
                 }
 
                 if (this.isBoss) {
@@ -424,715 +432,183 @@ class Enemy {
                 return this.health <= 0;
             }
 
+            showDamagePopup(value, color) {
+                if (this.damagePopup) {
+                    Object.assign(this.damagePopup, { value, color, timer: 0, x: this.x, y: this.y });
+                    return;
+                }
+                this.damagePopup = { x: this.x, y: this.y, value, timer: 0, duration: 700, risePixels: 26, fontSize: 14, color };
+            }
+
+            // Body of the enemy as a pixel sprite, baked once per instance (bosses: once per pose)
+            getBodySprite(pose = 'idle') {
+                const highContrast = isHighContrast();
+                if (!this.bodySprites || this.bodySpriteContrast !== highContrast) {
+                    this.bodySprites = {};
+                    this.bodySpriteContrast = highContrast;
+                }
+                if (!this.bodySprites[pose]) {
+                    this.bodySprites[pose] = this.bakeLayer(this.radius * this.getVisualExtent(), (c) => this.drawModel(c, pose), highContrast);
+                }
+                return this.bodySprites[pose];
+            }
+
+            usesBossModel() {
+                // o chefe final e desenhado em camadas (drawChaosLord), sem receita unica
+                return this.isBoss && !this.model && (this.theme === 'chaosLord' || !!BOSS_RECIPES[this.theme]);
+            }
+
+            getVisualExtent() {
+                const table = this.usesBossModel() ? BOSS_VISUAL_EXTENT : ENEMY_VISUAL_EXTENT;
+                return table[this.model || this.theme] || table.defaultSpace;
+            }
+
+            drawModel(c, pose = 'idle') {
+                const pen = makePen(c, this.radius, this);
+                if (this.usesBossModel() && BOSS_RECIPES[this.theme]) BOSS_RECIPES[this.theme](pen, this, pose);
+                else (MINION_RECIPES[this.model || this.theme] || MINION_RECIPES.defaultSpace)(pen, this);
+            }
+
+            bakeLayer(extent, recipe, highContrast = isHighContrast()) {
+                return PixelArt.bakeVector(extent, (c) => {
+                    c.strokeStyle = '#000000';
+                    c.lineWidth = PixelArt.PX;
+                    recipe(c);
+                }, {
+                    colors: [this.hullColor, this.engineColor, this.weaponColor, this.shieldColor, this.sensorColor],
+                    outline: highContrast ? '#FFFFFF' : PixelArt.OUTLINE
+                });
+            }
+
+            getHealthBarOffset() {
+                if (this.usesBossModel() && this.theme !== 'chaosLord') return this.radius * (this.getVisualExtent() + 0.1);
+                const factor = ENEMY_HEALTH_BAR_FACTOR[this.model || this.theme];
+                return factor ? this.radius * factor : this.radius + 10;
+            }
+
+            drawBody(c, x, y, offset) {
+                if (this.theme === 'chaosLord' && this.usesBossModel()) {
+                    this.drawChaosLord(c, x, y);
+                    return;
+                }
+                const pose = this.usesBossModel() ? offset.pose : 'idle';
+                const sprite = this.getBodySprite(pose);
+                // Only the drone swarm spins, in 16 steps
+                const step = Math.PI / 8;
+                const angle = this.theme === 'drone' && !this.usesBossModel() && !this.model
+                    ? Math.round((this.animationTimer * 0.005) / step) * step
+                    : 0;
+                if (this.theme === 'drone' && this.usesBossModel()) {
+                    const key = `bays_${pose === 'bays_open' ? 'open' : 'closed'}`;
+                    const highContrast = isHighContrast();
+                    if (!this.bodySprites || !this.bodySprites[key] || this.bodySpriteContrast !== highContrast) {
+                        this.getBodySprite(pose);
+                        this.bodySprites[key] = this.bakeLayer(this.radius * 1.45, (target) => BOSS_RECIPES.droneBays(makePen(target, this.radius, this), this, pose), highContrast);
+                    }
+                    PixelArt.blit(c, this.bodySprites[key], x, y, Math.round((this.animationTimer * 0.004) / step) * step);
+                }
+                if (offset.squashW || offset.squashH) {
+                    PixelArt.blitCells(c, sprite, x, y, sprite.width + offset.squashW, sprite.height + offset.squashH, angle);
+                } else {
+                    PixelArt.blit(c, sprite, x, y, angle, 1);
+                }
+            }
+
+            // Final boss: layered sprites that change with its phase
+            drawChaosLord(c = ctx, x = this.x, y = this.y) {
+                const phase = this.bossAI ? this.bossAI.phase : 0;
+                const highContrast = isHighContrast();
+                if (!this.chaosLayers || this.chaosLayers.highContrast !== highContrast || this.chaosLayers.phase !== phase) {
+                    this.chaosLayers = bakeChaosLayers(this, phase, highContrast);
+                }
+                const layers = this.chaosLayers;
+                const size = this.radius * 0.8;
+                const step = Math.PI / 32;
+                const quantise = (angle) => Math.round(angle / step) * step;
+                const spinning = !!(this.bossAI && this.bossAI.active && this.bossAI.active.pose === 'spin');
+                const glow = 0.35 + Math.sin(gameTime / 200) * 0.15 + (phase >= 2 ? 0.2 : 0);
+                const frame = Math.floor(this.animationTimer / (phase >= 2 || spinning ? 6 : 12)) % layers.tendrils.length;
+
+                PixelArt.blit(c, layers.tendrils[frame], x, y, quantise(this.animationTimer * (spinning ? 0.006 : 0.002)));
+                PixelArt.blit(c, layers.armour, x, y, quantise(this.animationTimer * (spinning ? 0.012 : 0.001)));
+                PixelArt.blit(c, layers.core, x, y);
+                PixelArt.pxDisk(c, x, y - size * 0.95, size * 0.62, PixelArt.rgba(phase >= 2 ? '#FF3B3B' : this.sensorColor, glow));
+                PixelArt.blit(c, layers.eye, x, y - size * 0.95);
+                for (let i = 0; i < 4; i++) {
+                    const begin = (Math.PI / 2) * i + gameTime / 900;
+                    PixelArt.pxArc(c, x, y, size * 2.5, begin, begin + Math.PI / 4, PixelArt.rgba(this.sensorColor, glow), 1);
+                }
+            }
+
             draw() {
-                ctx.save();
-                ctx.translate(this.x, this.y);
-                ctx.strokeStyle = 'black'; // Set global stroke style for all enemy parts
-                ctx.lineWidth = 2; // Set global line width for outlines
+                const { snap, pxRect, pxRing, rgba } = PixelArt;
+                const margin = this.radius * 4;
+                const farAway = this.x < window.viewLeft - margin || this.x > window.viewRight + margin
+                    || this.y < window.viewTop - margin || this.y > window.viewBottom + margin;
 
-                ctx.save();
+                const attack = getAttackPose(this);
+                const cast = this.bossAI && typeof BossAbilities !== 'undefined' ? BossAbilities.getBodyOffset(this) : null;
+                const offset = {
+                    pose: (cast && cast.pose) || 'idle',
+                    squashW: attack.squashW + ((cast && cast.squashW) || 0),
+                    squashH: attack.squashH + ((cast && cast.squashH) || 0)
+                };
+                const x = this.x + attack.dx + ((cast && cast.dx) || 0);
+                const y = this.y + attack.dy + ((cast && cast.dy) || 0);
+                const alpha = cast && cast.alpha !== undefined ? cast.alpha : 1;
+                if (alpha <= 0) return; // vanished (blink or cloak)
+
                 if (this.variant === 'escudeiro' && this.shieldActive) {
-                    const shieldPulse = 1 + Math.sin(gameTime / 140) * 0.04;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, this.radius + 8 * shieldPulse, 0, Math.PI * 2);
-                    ctx.strokeStyle = 'rgba(0, 180, 255, 0.95)';
-                    ctx.lineWidth = 3.2;
-                    ctx.shadowBlur = 12;
-                    ctx.shadowColor = 'rgba(0, 180, 255, 0.9)';
-                    ctx.stroke();
-                    ctx.shadowBlur = 0;
+                    const pulse = Math.sin(gameTime / 140) > 0 ? 3 : 0;
+                    pxRing(ctx, this.x, this.y, this.radius + 11 + pulse, 1, rgba('#00B4FF', 0.375));
+                    pxRing(ctx, this.x, this.y, this.radius + 8 + pulse, 1, '#00B4FF');
                 }
-
                 if (this.enemyClass === 'tanque' && this.variant === 'resistente') {
-                    const resistantPulse = 1 + Math.sin(gameTime / 180) * 0.03;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, this.radius + 10 * resistantPulse, 0, Math.PI * 2);
-                    ctx.strokeStyle = 'rgba(180, 60, 255, 0.95)';
-                    ctx.lineWidth = 2.6;
-                    ctx.setLineDash([5, 4]);
-                    ctx.shadowBlur = 10;
-                    ctx.shadowColor = 'rgba(180, 60, 255, 0.7)';
-                    ctx.stroke();
-                    ctx.setLineDash([]);
-                    ctx.shadowBlur = 0;
+                    pxRing(ctx, this.x, this.y, this.radius + 10, 1, '#B43CFF', [3, 2], gameTime / 80);
                 }
 
-                // Adapt drawing for new themes
-                switch (this.theme) {
-                    case 'drone': this.drawDrone(); break;
-                    case 'robotSentinel': this.drawRobotSentinel(); break;
-                    case 'spaceThief': this.drawSpaceThief(); break;
-                    case 'galacticPirate': this.drawGalacticPirate(); break;
-                    case 'invaderAlien': this.drawInvaderAlien(); break;
-                    case 'otherworldlyBeast': this.drawOtherworldlyBeast(); break;
-                    case 'intergalacticHunter': this.drawIntergalacticHunter(); break;
-                    case 'universeSentinel': this.drawUniverseSentinel(); break;
-                    case 'voidWarrior': this.drawVoidWarrior(); break;
-                    case 'voidBeast': this.drawVoidBeast(); break;
-                    case 'chaosLord': this.drawChaosLord(); break;
-                    default: this.drawDefaultSpaceEnemy(); break;
-                }
-                ctx.restore(); // Restore after theme-specific drawing to prevent double stroke or style leakage
-
-                if (this.damagePopup && this.damagePopup.timer < this.damagePopup.duration) {
-                    const popup = this.damagePopup;
-                    const progress = Math.min(1, popup.timer / (popup.duration || 700));
-                    const rise = popup.risePixels || 26;
-                    const y = -(progress * rise) - 8;
-                    const alpha = 1 - progress;
-                    const scale = 1 + (0.18 * (1 - progress));
-
+                ctx.save();
+                ctx.globalAlpha *= alpha;
+                for (const ghost of (cast && cast.ghosts) || []) {
                     ctx.save();
-                    ctx.globalAlpha = Math.max(0, alpha);
-                    ctx.font = `bold ${Math.round((popup.fontSize || 14) * scale)}px "Press Start 2P", monospace`;
-                    ctx.textAlign = 'center';
-                    ctx.lineWidth = 2;
-                    ctx.strokeStyle = 'rgba(0,0,0,' + (0.8 * alpha) + ')';
-                    ctx.strokeText(popup.value, 0, y);
-                    ctx.shadowColor = popup.color || '#00FFD5';
-                    ctx.shadowBlur = 10 * (1 - progress);
-                    ctx.fillStyle = popup.color || '#00FFD5';
-                    ctx.fillText(popup.value, 0, y);
-                    ctx.shadowBlur = 0;
+                    ctx.globalAlpha *= ghost.alpha;
+                    this.drawBody(ctx, ghost.x, ghost.y, offset);
                     ctx.restore();
                 }
-
-                // Health Bar (Energy Bar) - drawn after restoring context so it's not rotated
-                const healthPercentage = this.health / this.maxHealth;
-                const healthBarWidth = this.radius * 2;
-                const healthBarHeight = this.isBoss ? 6 : 4;
-
-                let healthBarYOffset;
-                switch (this.theme) {
-                    case 'drone': healthBarYOffset = this.radius * 1.5; break;
-                    case 'robotSentinel': healthBarYOffset = this.radius * 1.5; break;
-                    case 'spaceThief': healthBarYOffset = this.radius * 1.2; break;
-                    case 'galacticPirate': healthBarYOffset = this.radius * 2.0; break;
-                    case 'invaderAlien': healthBarYOffset = this.radius * 1.8; break;
-                    case 'otherworldlyBeast': healthBarYOffset = this.radius * 2.5; break;
-                    case 'intergalacticHunter': healthBarYOffset = this.radius * 2.0; break;
-                    case 'universeSentinel': healthBarYOffset = this.radius * 2.5; break;
-                    case 'voidWarrior': healthBarYOffset = this.radius * 2.2; break;
-                    case 'voidBeast': healthBarYOffset = this.radius * 2.8; break;
-                    case 'chaosLord': healthBarYOffset = this.radius * 3.0; break;
-                    default: healthBarYOffset = this.radius + 10; break;
-                }
-
-                ctx.fillStyle = '#8B0000'; // Dark red for health bar background
-                ctx.fillRect(-healthBarWidth / 2, healthBarYOffset, healthBarWidth, healthBarHeight);
-                ctx.strokeRect(-healthBarWidth / 2, healthBarYOffset, healthBarWidth, healthBarHeight); // Outline for health bar
-
-                ctx.fillStyle = '#00FF00'; // Neon green for fill
-                ctx.fillRect(-healthBarWidth / 2, healthBarYOffset, healthBarWidth * healthPercentage, healthBarHeight);
-
-                if (this.isBoss) {
-                    ctx.font = '14px "Press Start 2P"'; // Larger font for boss title
-                    ctx.fillStyle = '#FFD700'; // Gold neon
-                    ctx.textAlign = 'center';
-                    ctx.fillText(this.bossTitle, 0, healthBarYOffset + 20);
-                }
-
-                // Paralysis visual effect
-                if (this.paralyzed) {
-                    ctx.beginPath();
-                    ctx.arc(0, 0, this.radius + 5 + Math.sin(gameTime / 100) * 2, 0, Math.PI * 2);
-                    ctx.strokeStyle = 'rgba(0, 200, 255, 0.9)'; // Light blue/cyan for paralysis
-                    ctx.lineWidth = 4;
-                    ctx.stroke();
-                }
+                this.drawBody(ctx, x, y, offset);
                 ctx.restore();
-            }
+                if (!farAway) drawAttackAnim(ctx, this);
 
-            drawDrone() {
-                const size = this.radius * 1.2; // Slightly smaller base size
-                const bodyColor = this.hullColor;
-                const detailColor = 'rgba(150, 150, 150, 0.9)'; // Metallic gray
-                const lightColor = this.sensorColor; // Cyan neon, now uses dynamic color
-
-                ctx.rotate(this.animationTimer * 0.005); // ONLY DRONE HAS ROTATION
-
-                // Main body (hexagon)
-                ctx.fillStyle = bodyColor;
-                ctx.beginPath();
-                for (let i = 0; i < 6; i++) {
-                    const angle = (Math.PI / 3) * i;
-                    ctx.lineTo(size * Math.cos(angle), size * Math.sin(angle));
+                // Health bar (never rotated)
+                const percentage = Math.max(0, Math.min(1, this.health / this.maxHealth));
+                const width = snap(this.radius * 2);
+                const height = PixelArt.PX * (this.isBoss ? 3 : 2);
+                const left = snap(this.x - width / 2);
+                const top = snap(this.y + this.getHealthBarOffset());
+                pxRect(ctx, left - 3, top - 3, width + 6, height + 6, PixelArt.OUTLINE);
+                pxRect(ctx, left, top, width, height, '#530606');
+                if (percentage > 0) pxRect(ctx, left, top, width * percentage, height, '#2EEC15');
+                if (this.theme === 'chaosLord' && this.isBoss) {
+                    for (const mark of BALANCE.bossAbilities.chaos.phaseAt) pxRect(ctx, left + width * mark, top - 6, 3, height + 12, '#FFFFFF');
+                } else if (this.isBoss) {
+                    for (let i = 1; i < 10; i++) pxRect(ctx, left + (width * i) / 10, top, 3, height, PixelArt.OUTLINE);
                 }
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline for main body
 
-                // Central eye / sensor
-                ctx.fillStyle = lightColor;
-                ctx.beginPath();
-                ctx.arc(0, 0, size * 0.2, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke(); // Outline for eye
-
-                // Propellers (small rectangles)
-                ctx.fillStyle = detailColor;
-                const propSize = size * 0.3; // Proportionally smaller
-                const propOffset = size * 0.9; // Further out
-                
-                ctx.fillRect(-propOffset, -propSize / 2, propSize, propSize);
-                ctx.strokeRect(-propOffset, -propSize / 2, propSize, propSize); // Outline
-                
-                ctx.fillRect(propOffset - propSize, -propSize / 2, propSize, propSize);
-                ctx.strokeRect(propOffset - propSize, -propSize / 2, propSize, propSize); // Outline
-                
-                ctx.fillRect(-propSize / 2, -propOffset, propSize, propSize);
-                ctx.strokeRect(-propSize / 2, -propOffset, propSize, propSize); // Outline
-                
-                ctx.fillRect(-propSize / 2, propOffset - propSize, propSize, propSize);
-                ctx.strokeRect(-propSize / 2, propOffset - propSize, propSize, propSize); // Outline
-            }
-
-            drawRobotSentinel() {
-                const size = this.radius * 1.5;
-                const bodyColor = this.hullColor;
-                const accentColor = this.sensorColor; // Green neon, now uses dynamic color
-
-                // Main body (square)
-                ctx.fillStyle = bodyColor;
-                ctx.fillRect(-size * 0.6, -size * 0.6, size * 1.2, size * 1.2);
-                ctx.strokeRect(-size * 0.6, -size * 0.6, size * 1.2, size * 1.2); // Outline
-                
-                // Head (circle)
-                ctx.fillStyle = accentColor;
-                ctx.beginPath();
-                ctx.arc(0, -size * 0.7, size * 0.3, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke(); // Outline
-                // Eyes (two small squares)
-                ctx.fillStyle = this.engineColor; // Now uses engine color (more vibrant)
-                ctx.fillRect(-size * 0.2, -size * 0.75, size * 0.1, size * 0.1);
-                ctx.strokeRect(-size * 0.2, -size * 0.75, size * 0.1, size * 0.1); // Outline
-                ctx.fillRect(size * 0.1, -size * 0.75, size * 0.1, size * 0.1);
-                ctx.strokeRect(size * 0.1, -size * 0.75, size * 0.1, size * 0.1); // Outline
-
-                // Arms (rectangles) - segmented
-                ctx.fillStyle = bodyColor;
-                const armLength = size * 0.8;
-                const armWidth = size * 0.2;
-                const segmentHeight = armLength / 2;
-
-                // Left arm
-                ctx.fillRect(-size * 0.8, -size * 0.4, armWidth, segmentHeight);
-                ctx.strokeRect(-size * 0.8, -size * 0.4, armWidth, segmentHeight);
-                ctx.fillRect(-size * 0.8, -size * 0.4 + segmentHeight, armWidth, segmentHeight);
-                ctx.strokeRect(-size * 0.8, -size * 0.4 + segmentHeight, armWidth, segmentHeight);
-
-                // Right arm
-                ctx.fillRect(size * 0.6, -size * 0.4, armWidth, segmentHeight);
-                ctx.strokeRect(size * 0.6, -size * 0.4, armWidth, segmentHeight);
-                ctx.fillRect(size * 0.6, -size * 0.4 + segmentHeight, armWidth, segmentHeight);
-                ctx.strokeRect(size * 0.6, -size * 0.4 + segmentHeight, armWidth, segmentHeight);
-
-                // Legs (rectangles) - segmented
-                const legLength = size * 0.4;
-                const legWidth = size * 0.2;
-                const legSegmentHeight = legLength / 2;
-
-                // Left leg
-                ctx.fillRect(-size * 0.4, size * 0.6, legWidth, legSegmentHeight);
-                ctx.strokeRect(-size * 0.4, size * 0.6, legWidth, legSegmentHeight);
-                ctx.fillRect(-size * 0.4, size * 0.6 + legSegmentHeight, legWidth, legSegmentHeight);
-                ctx.strokeRect(-size * 0.4, size * 0.6 + legSegmentHeight, legWidth, legSegmentHeight);
-
-                // Right leg
-                ctx.fillRect(size * 0.2, size * 0.6, legWidth, legSegmentHeight);
-                ctx.strokeRect(size * 0.2, size * 0.6, legWidth, legSegmentHeight);
-                ctx.fillRect(size * 0.2, size * 0.6 + legSegmentHeight, legWidth, legSegmentHeight);
-                ctx.strokeRect(size * 0.2, size * 0.6 + legSegmentHeight, legWidth, legSegmentHeight);
-            }
-
-            drawSpaceThief() {
-                const size = this.radius * 1.4;
-                const bodyColor = this.hullColor;
-                const accentColor = this.sensorColor; // Yellow/orange neon, now dynamic
-
-                // Main body (jagged, asymmetric shape)
-                ctx.fillStyle = bodyColor;
-                ctx.beginPath();
-                ctx.moveTo(0, -size * 1.0);
-                ctx.lineTo(size * 0.8, -size * 0.2);
-                ctx.lineTo(size * 0.4, size * 0.8);
-                ctx.lineTo(-size * 0.6, size * 0.5);
-                ctx.lineTo(-size * 0.9, -size * 0.5);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                // Cockpit (triangle)
-                ctx.fillStyle = accentColor;
-                ctx.beginPath();
-                ctx.moveTo(0, -size * 0.8);
-                ctx.lineTo(size * 0.3, -size * 0.4);
-                ctx.lineTo(-size * 0.3, -size * 0.4);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                // Engine exhaust (small rectangles at back)
-                ctx.fillStyle = this.engineColor; // Orange, now dynamic
-                ctx.fillRect(size * 0.2, size * 0.7, size * 0.15, size * 0.2);
-                ctx.strokeRect(size * 0.2, size * 0.7, size * 0.15, size * 0.2); // Outline
-                ctx.fillRect(-size * 0.4, size * 0.6, size * 0.15, size * 0.2);
-                ctx.strokeRect(-size * 0.4, size * 0.6, size * 0.15, size * 0.2); // Outline
-
-                // Side fins/weapons
-                ctx.fillStyle = bodyColor;
-                ctx.beginPath();
-                ctx.moveTo(size * 0.9, -size * 0.1);
-                ctx.lineTo(size * 1.2, -size * 0.3);
-                ctx.lineTo(size * 0.9, -size * 0.4);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                ctx.beginPath();
-                ctx.moveTo(-size * 0.9, -size * 0.1);
-                ctx.lineTo(-size * 1.2, -size * 0.3);
-                ctx.lineTo(-size * 0.9, -size * 0.4);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-            }
-
-            drawGalacticPirate() {
-                const size = this.radius * 1.7;
-                const bodyColor = this.hullColor;
-                const weaponColor = this.weaponColor; // Red, now dynamic
-                const sailColor = this.shieldColor; // Blueish transparent, now dynamic
-
-                // Main body (boat-like shape)
-                ctx.fillStyle = bodyColor;
-                ctx.beginPath();
-                ctx.moveTo(-size * 0.8, size * 0.4);
-                ctx.lineTo(size * 0.8, size * 0.4);
-                ctx.lineTo(size * 0.6, -size * 0.2);
-                ctx.lineTo(-size * 0.6, -size * 0.2);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                // Mast
-                ctx.fillStyle = this.engineColor; // Gray, now dynamic
-                ctx.fillRect(-size * 0.05, -size * 0.8, size * 0.1, size * 1.2);
-                ctx.strokeRect(-size * 0.05, -size * 0.8, size * 0.1, size * 1.2); // Outline
-
-                // Sail (triangle) - more defined lines
-                ctx.fillStyle = sailColor;
-                ctx.beginPath();
-                ctx.moveTo(0, -size * 0.8);
-                ctx.lineTo(size * 0.5, size * 0.0);
-                ctx.lineTo(-size * 0.5, size * 0.0);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                // Cannon (front) - more detail
-                ctx.fillStyle = weaponColor;
-                ctx.fillRect(-size * 0.15, -size * 0.3, size * 0.3, size * 0.1);
-                ctx.strokeRect(-size * 0.15, -size * 0.3, size * 0.3, size * 0.1); // Outline
-                
-                // Cannons on sides (small rectangles)
-                ctx.fillStyle = weaponColor;
-                ctx.fillRect(size * 0.7, size * 0.1, size * 0.15, size * 0.05);
-                ctx.strokeRect(size * 0.7, size * 0.1, size * 0.15, size * 0.05);
-                ctx.fillRect(-size * 0.85, size * 0.1, size * 0.15, size * 0.05);
-                ctx.strokeRect(-size * 0.85, size * 0.1, size * 0.15, size * 0.05);
-            }
-
-            drawInvaderAlien() {
-                const size = this.radius * 1.6;
-                const bodyColor = this.hullColor;
-                const eyeColor = this.sensorColor; // Bright green, now dynamic
-                const tentacleColor = this.weaponColor; // Purple, now dynamic
-
-                // Main body (blob/oval) - more organic shape
-                ctx.fillStyle = bodyColor;
-                ctx.beginPath();
-                ctx.ellipse(0, 0, size * 0.7, size * 0.9, 0, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke(); // Outline
-                
-                ctx.fillStyle = 'black'; // Pupil
-                ctx.beginPath();
-                ctx.arc(0, -size * 0.2, size * 0.1, 0, Math.PI * 2);
-                ctx.fill();
-
-                // Tentacles (simple lines) - thicker and more
-                ctx.strokeStyle = tentacleColor;
-                ctx.lineWidth = 3; // Thicker lines
-                for (let i = 0; i < 5; i++) { // More tentacles
-                    const angle = (Math.PI / 3) * i + Math.PI / 2;
-                    ctx.beginPath();
-                    ctx.moveTo(0, size * 0.6);
-                    ctx.lineTo(Math.cos(angle) * size * 0.8, Math.sin(angle) * size * 0.8);
-                    ctx.stroke();
+                if (this.paralyzed) {
+                    const flicker = Math.floor(gameTime / 100) % 2;
+                    pxRing(ctx, this.x, this.y, this.radius + 5, 1, '#00C8FF', [2, 2], flicker * 2);
                 }
             }
 
-            drawOtherworldlyBeast() {
-                const size = this.radius * 1.9;
-                const bodyColor = this.hullColor;
-                const fangColor = this.sensorColor; // White, now dynamic
-                const hornColor = this.engineColor; // Brown, now dynamic
-                const glowColor = this.weaponColor.replace(')', ', 0.5)'); // Red glow, now dynamic
-
-                // Main body (rough, irregular shape) - more jagged
-                ctx.fillStyle = bodyColor;
-                ctx.beginPath();
-                ctx.moveTo(0, -size * 0.8);
-                ctx.lineTo(size * 0.6, -size * 0.4);
-                ctx.lineTo(size * 0.8, size * 0.2);
-                ctx.lineTo(size * 0.4, size * 0.9);
-                ctx.lineTo(-size * 0.4, size * 0.9);
-                ctx.lineTo(-size * 0.8, size * 0.2);
-                ctx.lineTo(-size * 0.6, -size * 0.4);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                // Eyes (two glowing circles) - more intense glow
-                ctx.fillStyle = glowColor;
-                ctx.beginPath();
-                ctx.arc(-size * 0.25, -size * 0.3, size * 0.18, 0, Math.PI * 2); // Slightly larger
-                ctx.arc(size * 0.25, -size * 0.3, size * 0.18, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.fillStyle = this.weaponColor; // Inner red part, now dynamic
-                ctx.beginPath();
-                ctx.arc(-size * 0.25, -size * 0.3, size * 0.1, 0, Math.PI * 2);
-                ctx.arc(size * 0.25, -size * 0.3, size * 0.1, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke(); // Outline for eyes
-
-                // Fangs - sharper
-                ctx.fillStyle = fangColor;
-                ctx.beginPath();
-                ctx.moveTo(-size * 0.2, size * 0.2);
-                ctx.lineTo(-size * 0.35, size * 0.55); // More pointed
-                ctx.lineTo(-size * 0.1, size * 0.4);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                ctx.beginPath();
-                ctx.moveTo(size * 0.2, size * 0.2);
-                ctx.lineTo(size * 0.35, size * 0.55); // More pointed
-                ctx.lineTo(size * 0.1, size * 0.4);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                // Horns - more prominent
-                ctx.fillStyle = hornColor;
-                ctx.beginPath();
-                ctx.moveTo(-size * 0.3, -size * 0.7);
-                ctx.lineTo(-size * 0.45, -size * 1.1); // Longer
-                ctx.lineTo(-size * 0.1, -size * 0.7);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-                ctx.beginPath();
-                ctx.moveTo(size * 0.3, -size * 0.7);
-                ctx.lineTo(size * 0.45, -size * 1.1); // Longer
-                ctx.lineTo(size * 0.1, -size * 0.7);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-            }
-
-            drawIntergalacticHunter() {
-                const size = this.radius * 1.7;
-                const bodyColor = this.hullColor;
-                const lightColor = this.sensorColor; // Cyan, now dynamic
-                const weaponColor = this.weaponColor; // Red, now dynamic
-
-                // Main body (sleek, triangular) - more defined angles
-                ctx.fillStyle = bodyColor;
-                ctx.beginPath();
-                ctx.moveTo(0, -size);
-                ctx.lineTo(size * 0.9, size * 0.5);
-                ctx.lineTo(-size * 0.9, size * 0.5);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                // Cockpit (small triangle at front) - more defined
-                ctx.fillStyle = lightColor;
-                ctx.beginPath();
-                ctx.moveTo(0, -size * 0.8);
-                ctx.lineTo(size * 0.2, -size * 0.5);
-                ctx.lineTo(-size * 0.2, -size * 0.5);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                // Wing guns (small rectangles at wing tips) - more pronounced
-                ctx.fillStyle = weaponColor;
-                ctx.fillRect(size * 0.8, size * 0.4, size * 0.2, size * 0.1);
-                ctx.strokeRect(size * 0.8, size * 0.4, size * 0.2, size * 0.1); // Outline
-                ctx.fillRect(-size * 1.0, size * 0.4, size * 0.2, size * 0.1);
-                ctx.strokeRect(-size * 1.0, size * 0.4, size * 0.2, size * 0.1); // Outline
-
-                // Rear thrusters (triangles)
-                ctx.fillStyle = this.engineColor; // Orange, now dynamic
-                ctx.beginPath();
-                ctx.moveTo(size * 0.4, size * 0.5);
-                ctx.lineTo(size * 0.2, size * 0.7);
-                ctx.lineTo(size * 0.6, size * 0.7);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke();
-
-                ctx.beginPath();
-                ctx.moveTo(-size * 0.4, size * 0.5);
-                ctx.lineTo(-size * 0.2, size * 0.7);
-                ctx.lineTo(-size * 0.6, size * 0.7);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke();
-            }
-
-            drawUniverseSentinel() {
-                const size = this.radius * 2.0;
-                const bodyColor = this.hullColor;
-                const energyColor = this.sensorColor; // Magenta, now dynamic
-                const accentColor = this.engineColor; // Silver, now dynamic
-
-                // Main body (large, circular core with extensions) - more layered
-                ctx.fillStyle = bodyColor;
-                ctx.beginPath();
-                ctx.arc(0, 0, size * 0.7, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke(); // Outline
-                
-                ctx.fillStyle = accentColor; // Inner ring
-                ctx.beginPath();
-                ctx.arc(0, 0, size * 0.6, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                // Energy core (pulsating circle, fixed)
-                ctx.fillStyle = energyColor;
-                ctx.beginPath();
-                ctx.arc(0, 0, size * 0.4, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                // Extensions (rectangles) - more intricate connections
-                ctx.fillStyle = bodyColor;
-                ctx.fillRect(-size * 0.2, -size * 1.0, size * 0.4, size * 0.2); // Top
-                ctx.strokeRect(-size * 0.2, -size * 1.0, size * 0.4, size * 0.2); // Outline
-                ctx.fillRect(-size * 0.2, size * 0.8, size * 0.4, size * 0.2); // Bottom
-                ctx.strokeRect(-size * 0.2, size * 0.8, size * 0.4, size * 0.2); // Outline
-                ctx.fillRect(-size * 1.0, -size * 0.2, size * 0.2, size * 0.4); // Left
-                ctx.strokeRect(-size * 1.0, -size * 0.2, size * 0.2, size * 0.4); // Outline
-                ctx.fillRect(size * 0.8, -size * 0.2, size * 0.2, size * 0.4); // Right
-                ctx.strokeRect(size * 0.8, -size * 0.2, size * 0.2, size * 0.4); // Outline
-
-                // Connecting lines/details
-                ctx.strokeStyle = accentColor;
-                ctx.beginPath();
-                ctx.moveTo(size * 0.2, -size * 0.8);
-                ctx.lineTo(size * 0.5, -size * 0.5);
-                ctx.moveTo(-size * 0.2, -size * 0.8);
-                ctx.lineTo(-size * 0.5, -size * 0.5);
-                ctx.moveTo(size * 0.2, size * 0.8);
-                ctx.lineTo(size * 0.5, size * 0.5);
-                ctx.moveTo(-size * 0.2, size * 0.8);
-                ctx.lineTo(-size * 0.5, size * 0.5);
-                ctx.stroke();
-            }
-
-            drawVoidWarrior() {
-                const size = this.radius * 1.8;
-                const bodyColor = this.hullColor; // Dark, shadowy, now dynamic
-                const eyeColor = this.sensorColor; // Glowing eyes, now dynamic
-                const glowColor = this.sensorColor.replace(')', ', 0.4)'); // Yellow glow, now dynamic
-
-                // Main body (abstract, shadowy shape - multi-pointed star/crystal)
-                ctx.fillStyle = bodyColor;
-                ctx.beginPath();
-                ctx.moveTo(0, -size);
-                ctx.lineTo(size * 0.4, -size * 0.4);
-                ctx.lineTo(size, 0);
-                ctx.lineTo(size * 0.4, size * 0.4);
-                ctx.lineTo(0, size);
-                ctx.lineTo(-size * 0.4, size * 0.4);
-                ctx.lineTo(-size, 0);
-                ctx.lineTo(-size * 0.4, -size * 0.4);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                // Central glowing eye - more pronounced glow
-                ctx.fillStyle = glowColor;
-                ctx.beginPath();
-                ctx.arc(0, 0, size * 0.3, 0, Math.PI * 2); // Larger glow area
-                ctx.fill();
-                ctx.fillStyle = eyeColor;
-                ctx.beginPath();
-                ctx.arc(0, 0, size * 0.2, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke(); // Outline for eye
-
-                // Subtle cracks/patterns
-                ctx.strokeStyle = this.engineColor; // Darker lines, now dynamic
-                ctx.lineWidth = 1;
-                ctx.beginPath();
-                ctx.moveTo(-size * 0.3, -size * 0.8);
-                ctx.lineTo(size * 0.3, -size * 0.8);
-                ctx.moveTo(-size * 0.8, -size * 0.3);
-                ctx.lineTo(size * 0.8, -size * 0.3);
-                ctx.moveTo(0, -size * 0.6);
-                ctx.lineTo(0, size * 0.6);
-                ctx.stroke();
-            }
-
-            drawVoidBeast() {
-                const size = this.radius * 2.2;
-                const bodyColor = this.hullColor; // Dark, amorphous, now dynamic
-                const eyeColor = this.sensorColor; // Red, now dynamic
-                const spikeColor = this.engineColor; // Gray, now dynamic
-                const glowColor = this.sensorColor.replace(')', ', 0.3)'); // Red glow, now dynamic
-
-                // Main body (large, amorphous blob) - more organic, less defined ellipse
-                ctx.fillStyle = bodyColor;
-                ctx.beginPath();
-                ctx.moveTo(0, -size * 1.1);
-                ctx.quadraticCurveTo(size * 0.9, -size * 0.8, size * 1.0, 0);
-                ctx.quadraticCurveTo(size * 0.8, size * 0.9, 0, size * 1.1);
-                ctx.quadraticCurveTo(-size * 0.8, size * 0.9, -size * 1.0, 0);
-                ctx.quadraticCurveTo(-size * 0.9, -size * 0.8, 0, -size * 1.1);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke(); // Outline
-
-                // Multiple eyes - more intense glow
-                ctx.fillStyle = glowColor;
-                ctx.beginPath();
-                ctx.arc(-size * 0.3, -size * 0.4, size * 0.18, 0, Math.PI * 2);
-                ctx.arc(size * 0.3, -size * 0.4, size * 0.18, 0, Math.PI * 2);
-                ctx.arc(0, size * 0.3, size * 0.18, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.fillStyle = eyeColor;
-                ctx.beginPath();
-                ctx.arc(-size * 0.3, -size * 0.4, size * 0.1, 0, Math.PI * 2);
-                ctx.arc(size * 0.3, -size * 0.4, size * 0.1, 0, Math.PI * 2);
-                ctx.arc(0, size * 0.3, size * 0.1, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke(); // Outline for eyes
-
-                // Spikes/protrusions - more numerous and jagged
-                ctx.fillStyle = spikeColor;
-                ctx.beginPath();
-                ctx.moveTo(-size * 0.8, -size * 0.1); ctx.lineTo(-size * 1.1, -size * 0.3); ctx.lineTo(-size * 0.8, -size * 0.5); ctx.closePath(); ctx.fill(); ctx.stroke();
-                ctx.beginPath();
-                ctx.moveTo(size * 0.8, -size * 0.1); ctx.lineTo(size * 1.1, -size * 0.3); ctx.lineTo(size * 0.8, -size * 0.5); ctx.closePath(); ctx.fill(); ctx.stroke();
-                ctx.beginPath();
-                ctx.moveTo(-size * 0.5, size * 0.8); ctx.lineTo(-size * 0.7, size * 1.1); ctx.lineTo(-size * 0.3, size * 0.8); ctx.closePath(); ctx.fill(); ctx.stroke();
-                ctx.beginPath();
-                ctx.moveTo(size * 0.5, size * 0.8); ctx.lineTo(size * 0.7, size * 1.1); ctx.lineTo(size * 0.3, size * 0.8); ctx.closePath(); ctx.fill(); ctx.stroke();
-                ctx.beginPath();
-                ctx.moveTo(0, -size * 1.2); ctx.lineTo(size * 0.1, -size * 1.4); ctx.lineTo(-size * 0.1, -size * 1.4); ctx.closePath(); ctx.fill(); ctx.stroke();
-            }
-
-            drawChaosLord() { // Final Boss
-                const size = this.radius * 0.8; // Base for this massive entity
-                const coreColor = this.hullColor; // Darkred, now dynamic
-                const tendrilColor = this.weaponColor; // Purple, now dynamic
-                const eyeColor = this.sensorColor; // Lime, now dynamic
-                const secondaryColor = this.engineColor; // Gray, for armor plates, now dynamic
-                const glowStrength = 0.5 + Math.sin(gameTime / 200) * 0.2; // Pulsating glow
-
-                // Main central core (large, jagged circle)
-                ctx.fillStyle = coreColor;
-                ctx.beginPath();
-                ctx.arc(0, 0, size * 3.5, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke(); // Outline for core
-
-                // Layered armor plates
-                ctx.fillStyle = secondaryColor;
-                for (let i = 0; i < 6; i++) {
-                    const angle = (Math.PI / 3) * i + (this.animationTimer * 0.001); // Slowly rotating
-                    ctx.beginPath();
-                    ctx.moveTo(Math.cos(angle) * size * 2.8, Math.sin(angle) * size * 2.8);
-                    ctx.lineTo(Math.cos(angle + 0.5) * size * 3.2, Math.sin(angle + 0.5) * size * 3.2);
-                    ctx.lineTo(Math.cos(angle + 0.3) * size * 3.8, Math.sin(angle + 0.3) * size * 3.8);
-                    ctx.lineTo(Math.cos(angle - 0.2) * size * 3.8, Math.sin(angle - 0.2) * size * 3.8);
-                    ctx.lineTo(Math.cos(angle - 0.5) * size * 3.2, Math.sin(angle - 0.5) * size * 3.2);
-                    ctx.closePath();
-                    ctx.fill();
-                    ctx.stroke();
-                }
-
-                // Glowing central eye
-                ctx.fillStyle = eyeColor.replace(')', `, ${glowStrength})`); // Dynamically set alpha
-                ctx.beginPath();
-                ctx.arc(0, 0, size * 1.2, 0, Math.PI * 2); // Larger glow
-                ctx.fill();
-                ctx.fillStyle = eyeColor;
-                ctx.beginPath();
-                ctx.arc(0, 0, size * 0.8, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke(); // Outline for eye
-
-                // Tendrils/spikes - more complex and numerous
-                ctx.fillStyle = tendrilColor;
-                for (let i = 0; i < 12; i++) {
-                    const angle = (Math.PI / 6) * i + (this.animationTimer * 0.002); // Faster rotation
-                    const outerRadius = size * (4.0 + Math.sin(angle * 3 + this.animationTimer / 50) * 0.3); // Pulsating effect
-                    ctx.beginPath();
-                    ctx.moveTo(Math.cos(angle) * size * 2.5, Math.sin(angle) * size * 2.5);
-                    ctx.lineTo(Math.cos(angle) * outerRadius, Math.sin(angle) * outerRadius);
-                    ctx.lineTo(Math.cos(angle + 0.1) * size * 3.5, Math.sin(angle + 0.1) * size * 3.5);
-                    ctx.closePath();
-                    ctx.fill();
-                    ctx.stroke();
-                }
-
-                // Energy conduits/lines on the core
-                ctx.strokeStyle = this.shieldColor.replace(')', `, ${glowStrength * 0.8})`); // Dynamically set alpha
-                ctx.lineWidth = 3;
-                for (let i = 0; i < 4; i++) {
-                    const angleOffset = (Math.PI / 2) * i;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, size * 1.5, angleOffset, angleOffset + Math.PI / 3);
-                    ctx.stroke();
-                }
-            }
-
-
-            drawDefaultSpaceEnemy() {
-                let currentRadius = this.radius;
-                const bodyColor = this.hullColor;
-                const lightColor = this.sensorColor.replace(')', ', 0.6)'); // Red default, now dynamic and less opaque
-
-                // Main body (circle)
-                ctx.fillStyle = bodyColor;
-                ctx.beginPath();
-                ctx.arc(0, 0, currentRadius, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke(); // Outline
-                
-                // Small side thrusters (rectangles)
-                ctx.fillStyle = lightColor;
-                ctx.fillRect(currentRadius * 0.8, -currentRadius * 0.1, currentRadius * 0.3, currentRadius * 0.2);
-                ctx.strokeRect(currentRadius * 0.8, -currentRadius * 0.1, currentRadius * 0.3, currentRadius * 0.2); // Outline
-                ctx.fillRect(-currentRadius * 1.1, -currentRadius * 0.1, currentRadius * 0.3, currentRadius * 0.2);
-                ctx.strokeRect(-currentRadius * 1.1, -currentRadius * 0.1, currentRadius * 0.3, currentRadius * 0.2); // Outline
-
+            // Texts drawn at full resolution after the world buffer is upscaled
+            drawOverlay(c) {
                 if (this.isBoss) {
-                    // Energy rings for bosses (static)
-                    ctx.beginPath();
-                    ctx.arc(0, 0, currentRadius + 5, 0, Math.PI * 2);
-                    ctx.strokeStyle = `rgba(255, 255, 255, 0.3)`; // white
-                    ctx.lineWidth = 2;
-                    ctx.stroke();
+                    c.save();
+                    c.textAlign = 'center';
+                    PixelArt.textOutlined(c, this.bossTitle, this.x, this.y + this.getHealthBarOffset() + 28, 12, '#FFD700', '#3A2A00');
+                    c.restore();
                 }
+                const popup = this.damagePopup;
+                if (popup && popup.timer < popup.duration) drawDamagePopup(popup, this.x, this.y);
             }
         }

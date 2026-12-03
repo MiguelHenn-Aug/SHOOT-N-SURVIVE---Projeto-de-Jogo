@@ -12,7 +12,13 @@ Arquivos principais:
 
 - `SHOOT  N' SURVIVE.html`: arquivo HTML principal, com telas, menus, HUD, canvas e carregamento dos scripts.
 - `css/style.css`: visual retro/neon, responsividade, overlays e HUD.
-- `js/gameFunctions.js`: loop principal, estados, menus, ondas, projeteis, colisoes, upgrades e audio.
+- `js/balance.js`: tabela central `BALANCE` com os numeros do jogo e `getSpawnBandForWave()`.
+- `js/pixelart.js`: base da pixel art (`PixelArt`): grade de 3 px, primitivas, sprites e cache.
+- `js/pixelscene.js`: desenho da cena (fundo, efeitos, projeteis, drops, textos do mundo).
+- `js/enemyart.js`: paletas por classe e semente, modelos de inimigos e chefes e animacoes de ataque.
+- `js/bosses.js`: habilidades especiais dos chefes (`BossAbilities`, `BOSS_KITS`) e perigos no chao (`bossHazards`).
+- `css/pixel.css`: camada de pixel art da interface, carregada depois de `style.css`.
+- `js/gameFunctions.js`: objeto `Game` (ciclo de vida da partida), loop principal, estados, menus, ondas, projeteis, colisoes, upgrades e audio.
 - `js/player.js`: classe `Player`, movimentacao, vida, experiencia, tiros manuais e habilidades especiais.
 - `js/enemy.js`: classe `Enemy`, temas por onda, atributos, perseguicao, desenho e barra de vida.
 - `audio/`: trilhas de menu, jogo e encerramento.
@@ -48,9 +54,14 @@ Nao ha script de instalacao nem de build.
 
 A ordem de carregamento no HTML principal e obrigatoria:
 
-1. `js/enemy.js`
-2. `js/player.js`
-3. `js/gameFunctions.js`
+1. `js/balance.js`
+2. `js/pixelart.js`
+3. `js/enemyart.js`
+4. `js/enemy.js`
+5. `js/player.js`
+6. `js/pixelscene.js`
+7. `js/bosses.js`
+8. `js/gameFunctions.js`
 
 `gameFunctions.js` usa classes e funcoes declaradas nos scripts anteriores. Alterar a ordem pode impedir a inicializacao.
 
@@ -69,7 +80,7 @@ O estado atual fica em arrays e variaveis de `gameFunctions.js`:
 - `enemies`: inimigos vivos.
 - `projectiles`: projeteis ativos.
 - `particles`: particulas visuais.
-- `expOrbs`: experiencia e pocoes.
+- `ammoDrops`: orbes de municao.
 - `specialEffects`: areas, tornado, veneno, plasma e efeitos temporarios.
 - `gameRunning`: controla o loop.
 - `gamePaused`: congela atualizacoes sem impedir o desenho.
@@ -123,6 +134,9 @@ O estado atual fica em arrays e variaveis de `gameFunctions.js`:
 - O jogador que matar o inimigo recebe a EXP e a contagem de eliminacoes.
 - Cada onda tem mais inimigos: base 17 em vez de 12.
 - A HUD direita aparece para o jogador 2.
+- Quem chega a zero de vida fica **caido** (nao se move, nao atira, nao coleta nem usa bugiganga, e os inimigos o ignoram).
+- O parceiro reanima ficando a ate 90 pixels por 3 segundos seguidos (afastar zera o progresso). O reanimado volta com metade da vida e 3 segundos de invulnerabilidade.
+- A derrota so acontece quando os dois estao caidos. A HUD mostra `(CAÍDO)` e a tela final mostra vezes abatido e reanimacoes.
 
 ## Controles
 
@@ -205,7 +219,7 @@ A EXP excedente e mantida: ao subir de nivel, a EXP atual perde exatamente o req
 
 ## Cura
 
-Nao ha orbes de EXP: a EXP vai direto para quem elimina o inimigo. A unica cura por abates e de 15 pontos, uma vez, quando o jogador chega a exatamente 35 abates (veja "Decisoes de jogo em aberto").
+Nao ha orbes de EXP: a EXP vai direto para quem elimina o inimigo. A unica cura por abates e de 15 pontos, uma vez, quando o jogador chega a exatamente 35 abates. Se o jogador estiver caido nesse momento, a cura e aplicada ao ser reanimado.
 
 ## Ondas e chefes
 
@@ -245,8 +259,30 @@ Ao entrar na onda 50:
 - Todos os projeteis, orbes e efeitos sao limpos.
 - O surgimento por tempo para.
 - O chefe final surge imediatamente.
-- O boss final tem tema `chaosLord`, mas hoje usa a formula dos chefes normais (a vida 15000 e o dano 50 planejados nao sao aplicados; veja o backlog).
+- O boss final tem tema `chaosLord`, com 15000 de vida e 50 de dano de contato.
 - Derrotar o Senhor do Caos vence a partida.
+
+## Habilidades especiais dos chefes
+
+Numeros em `BALANCE.bossAbilities`. Um chefe comeca a usar habilidades 2,5 s depois de aparecer na tela, uma por vez, com 1,4 s de intervalo; todo ataque tem aviso de pelo menos 500 ms. Paralisia e o dilatador temporal congelam ou desaceleram as habilidades, e o ataque basico espera enquanto uma esta ativa.
+
+| Chefe | Habilidades |
+|---|---|
+| Nucleo Drone Mestre | enxame de drones; espiral de tiros |
+| Lider da Guarda Robotica | bastiao (2 torres, dano recebido x0,3); canhao varredor |
+| Chefe da Gangue Espacial | golpe das sombras; gancho que rouba municao (devolvida quando o chefe cai) |
+| Capitao Galaxy | bombardeio; abordagem (investida) |
+| Comandante Zorg | raio trator; invasao em aneis com brecha |
+| Mae Bestial | ninhada (ovos que chocam); investida dupla |
+| Ur-Draz | marca do cacador; redes que paralisam |
+| Grande Mestre Universal | grande bastiao (3 torres, x0,2); lancas giratorias |
+| Grande Guerreiro do Vazio | passo do vazio (salta 2x abaixo de 50% de vida); laminas aceleradas |
+| A Besta Sombria | pocas devoradoras; rugido que puxa |
+| O Senhor do Caos | fase 1: barragem e fendas; abaixo de 66%: raios; abaixo de 33%: passo, colapso e o Eco da Besta Sombria |
+
+- Na troca de fase o Senhor do Caos fica imune por 1,8 s, empurra os jogadores e limpa os projeteis inimigos.
+- Invocacoes (drones, torres, ovos, filhotes, eco) nao dao EXP, abates nem progresso de onda, e somem quando o chefe cai.
+- A Besta Sombria so aparece como eco do chefe final (as ondas 46-49 nao tem chefe).
 
 ## Temas de inimigos
 
@@ -319,13 +355,13 @@ Tipos desconhecidos (por exemplo o rastro de veneno) usam o dano do jogador.
 
 Quando o jogador sobe de nivel, exceto nos niveis lendarios, ele pode escolher entre melhorias aleatorias:
 
-- `+1 PROJETIL`: aumenta infinitamente o numero de projeteis basicos.
+- `+1 PROJETIL`: aumenta o numero de projeteis basicos, ate 5; com 5 deixa de ser oferecido.
 - `+4 MUNICAO`: aumenta a capacidade maxima e recupera 4 pontos.
 - `+5 DANO`: aumenta o dano base em 5.
 - `+VELOCIDADE`: aumenta movimento em 0.5, multiplicador de velocidade dos projeteis em 0.5 e reduz o intervalo basico em 25 ms.
 - `+EXP. EXTRA`: aumenta o multiplicador de XP em 1x, ate o maximo 5x.
 
-Nenhuma melhoria basica possui limite de nivel definido no codigo.
+`+1 PROJETIL` (ate 5) e `+EXP. EXTRA` (ate 5x) tem limite; as demais nao.
 
 ## Habilidades especiais
 
@@ -524,7 +560,7 @@ No menu `PERSONALIZAR`:
 - Formatos aceitos pelo input: `image/*`.
 - A imagem carregada e usada no desenho da nave.
 - Nomes tem no maximo 16 caracteres; `sanitizePlayerName()` remove espacos extras e usa `ATIRADOR 1`/`ATIRADOR 2` se o campo ficar vazio.
-- Checkbox `SALVAR CONFIGURAÇÕES NESTE NAVEGADOR` (desligado por padrao): quando ligado, salva em `localStorage` (chave `snsSettings`) volume, musica ligada/desligada, nomes e opcoes de acessibilidade. Desligar remove a chave. `loadSettings()` aplica os valores validados no `window.onload`.
+- Checkbox `SALVAR CONFIGURAÇÕES NESTE NAVEGADOR` (desligado por padrao): quando ligado, salva em `localStorage` (chave `snsSettings`) volume, musica ligada/desligada, nomes e opcoes de acessibilidade. Desligar remove a chave. A mesma caixa aparece nos menus de musica e de acessibilidade. `loadSettings()` aplica os valores validados no `window.onload`.
 - Imagens e musicas customizadas nunca sao persistidas.
 
 ## Interface
@@ -590,6 +626,18 @@ Ao alterar o jogo:
 - Use `shouldSpawnVisualParticle()` ao criar novas particulas puramente visuais.
 - Rode `npm test` apos alterar regras de jogo.
 
+## Visual em pixel art
+
+- Um pixel do jogo equivale a 3 x 3 pixels de tela (`PixelArt.PX`). O mundo e desenhado num buffer de baixa resolucao e ampliado sem suavizacao (`PIXEL.useWorldBuffer`); os textos sao desenhados depois, em resolucao cheia (`drawWorldText()`).
+- Efeitos usam as primitivas de `PixelArt` (`pxRect`, `pxDisk`, `pxRing(c, x, y, raio, espessura, cor)`, `pxArc`, `pxLine`); nada de `shadowBlur` nem gradientes suaves.
+- Cada tema tem modelo proprio por classe e variante (`MINION_RECIPES`) e cada chefe tem modelo e poses proprios (`BOSS_RECIPES`); o Senhor do Caos usa camadas que mudam por fase.
+- Cores: `makeEnemyPalette(tema, classe, variante, semente)` mantem tons contidos que variam por classe e por inimigo.
+- Animacoes de ataque (aviso, golpe, recuperacao) mudam por classe e variante; nos chefes, por habilidade. Sao so visuais: o momento do dano nao mudou.
+- Inimigos: as receitas vetoriais de `enemyart.js` sao rasterizadas uma vez por instancia (`bakeVector`), com contorno escuro e luz de cima/esquerda. `ENEMY_VISUAL_EXTENT` precisa cobrir todo tema.
+- Jogadores: sprite 16 x 16; imagem personalizada e reduzida a pixels (`pixelateImage`).
+- Interface: cantos retos, sombras duras, animacoes em degraus e fonte `Press Start 2P`. Sombras em `pixel.css` ficam sob `body:not(.high-contrast)`.
+- Arquivos JS, HTML, CSS e este documento usam CRLF.
+
 ## Convencoes visuais
 
 - Fundo quase preto com `#201927`.
@@ -643,6 +691,10 @@ O jogo usa fontes:
 19. Com HUD grande, o botao `PAUSAR` nao pode sobrepor o painel central.
 20. Abrir `EQUIPAMENTOS` e apertar `Esc`: deve voltar ao menu principal.
 21. Durante a partida, andar longe do canto e redimensionar a janela: a nave nao pode saltar de posicao.
+22. Iniciar, encerrar e iniciar de novo: onda 1, tempo zerado, sem velocidade dobrada.
+23. Com 5 projeteis, `+1 PROJETIL` nao aparece; `Esc` nao fecha o menu de melhorias.
+24. Cooperativo: derrubar um jogador, reanima-lo ficando perto por 3 s; derrubar os dois leva a GAME OVER.
+25. Chefes: nas ondas 5 a 45 conferir modelo, aviso e efeito das habilidades; na onda 50 conferir as 3 fases e o eco; matar um chefe com invocacoes vivas deve remove-las.
 
 ## Exemplos concretos do codigo
 
@@ -906,16 +958,18 @@ Evite criar mais de um loop simultaneo ao iniciar partidas consecutivamente. `st
 
 ## Problemas conhecidos a verificar
 
-- O chefe final ignora os atributos de `chaosLord` (15000 de vida, 50 de dano): o construtor de `Enemy` aplica `700 + bossCount * 700` de vida e `35 + 4 * floor((onda - 1) / 5)` de dano a todo chefe (`js/enemy.js`, bloco `if (isBoss)`). Ha um teste `todo` cobrindo isso.
-- Veja tambem o item "Decisoes de jogo em aberto" no backlog.
-- A logica de GATILHO VELOZ trata o cooldown de todas as habilidades por `originalInterval - 1500`.
-- Habilidades especiais e lendarias possuem nomes internos em ingles e nomes visuais em portugues.
-- Algumas variaveis sao globais por script em vez de serem encapsuladas em uma classe `Game`.
-- As modificacoes recentes em comentarios no codigo nao precisam alterar o comportamento.
+- GATILHO VELOZ so aplica a reducao de 1 s de recarga a uma habilidade ja adquirida depois da proxima melhoria dela (nunca em habilidades no nivel maximo). Corrigir deixa a lendaria mais forte: precisa de decisao.
+- O menu de melhorias so aceita mouse: a navegacao por teclado procura overlays com `display: flex` e ele usa `block`.
+- A melhoria de bugiganga exibida como "MATRIZ DE HOMEM" parece erro de traducao.
 - As habilidades lendarias sao bloqueadas por escolha, mas nao existe uma tela historica persistente de builds.
 - Nao existe salvamento da partida nem de pontuacoes; apenas configuracoes podem ser salvas (opcional).
 - O HTML utiliza dois menus de upgrade/pause separados de um sistema centralizado unico.
-- Alguns textos e nomes exibidos podem conter inconsistencia entre nome interno e nome visual.
+
+## Convencao de nomes
+
+- IDs de habilidades, melhorias e bugigangas: ingles em snake_case (`lethal_shot`, `tactical_boomerang`).
+- Variaveis e propriedades JavaScript: camelCase.
+- Portugues apenas nos textos exibidos e nos termos de dominio dos inimigos (`comum`, `tanque`, `fragil`).
 
 ## Padrao recomendado para novos recursos
 
@@ -1085,17 +1139,15 @@ Ao implementar um item, o Claude deve:
 
 ### Sugestoes prioritarias
 
-- [PENDENTE][CLASSES][ARQUITETURA][CODIGO] Refatorar o loop principal para uma classe Game
-  - Problema atual: estado espalhado em variaveis globais de `gameFunctions.js`.
-  - Objetivo: encapsular estado, arrays, timers e transicoes em uma classe ou modulo.
-  - Arquivos esperados: `js/gameFunctions.js`, possivelmente novos modulos em `js/`.
-  - Comportamento desejado: iniciar, pausar, retomar e encerrar partidas por metodos claros.
-  - Criterio de conclusao: uma nova partida nao depende de estado legado residual.
-  - Nota: preservar o comportamento visual e a compatibilidade atual.
+- [IMPLEMENTADO][CLASSES][ARQUITETURA][CODIGO] Ciclo de vida da partida no objeto Game
+  - Arquivos alterados: `js/gameFunctions.js`, `tests/game.test.js`.
+  - Comportamento novo: `Game.start/pause/resume/end/returnToMenu`; `resetMatchState()` e o unico ponto que limpa o estado da partida; `loopToken` impede dois loops. `startGame()`, `resetGame()` e `endGameSession()` sao atalhos. Pausar nao consome mais o tempo das bugigangas.
+  - Validacao: item 22 da validacao manual.
+  - Nova oportunidade: mover o estado (arrays e contadores) para dentro de `Game`, que hoje continua em variaveis globais.
 
 - [IMPLEMENTADO][TESTES][QA][CONTROLE DE QUALIDADE] Testes automatizados do nucleo
   - Arquivos criados: `package.json`, `tests/` (loader + 5 arquivos de teste).
-  - Comportamento novo: `npm test` roda 121 testes deterministas, sem dependencias (120 passam, 0 falham, 1 `todo` do Senhor do Caos). Cobrem jogador (valores iniciais, EXP, nivel, dano, invulnerabilidade, municao), inimigos (temas, classes, escalamento, chefes, perseguicao), ondas (contagem, lotes, chefes, onda 50), helpers (`escapeHTML`, `sanitizePlayerName`, dificuldade, `debugLog`), estado global/menus e persistencia de configuracoes.
+  - Comportamento novo: `npm test` roda 162 testes deterministas, sem dependencias (todos passam). Cobrem jogador (valores iniciais, EXP, nivel, dano, invulnerabilidade, municao), inimigos (temas, classes, escalamento, chefes, perseguicao), ondas (contagem, lotes, chefes, onda 50), helpers (`escapeHTML`, `sanitizePlayerName`, dificuldade, `debugLog`), estado global/menus e persistencia de configuracoes.
   - Validacao: item 13 da validacao manual.
 
 - [IMPLEMENTADO][BUGS][CONTROLE DE QUALIDADE] Correcoes de bugs e integracao continua
@@ -1106,14 +1158,10 @@ Ao implementar um item, o Claude deve:
 - [IMPLEMENTADO][DOCUMENTACAO][BALANCEAMENTO] Sincronizar este documento com o codigo atual
   - Comportamento novo: as secoes de jogador, EXP, cura, ondas, surgimento, chefes, classes de inimigos e dano das habilidades descrevem o codigo atual.
 
-- [PENDENTE][BALANCEAMENTO][BUGS] Decisoes de jogo em aberto
-  - Problema atual:
-    - `+1 PROJETIL` continua sendo oferecido acima de 5, mas so 5 disparam.
-    - O orbe de pocao a cada 55 abates nao existe: ha codigo morto (`healthPotion`, `enemiesDefeatedSinceLastPotion`) e apenas uma cura unica de 15 aos 35 abates.
-    - `spawnEnemy()` passa `forcedTheme`, `initialVel` e `spawnOrbitDuration`, mas o construtor de `Enemy` os ignora (a orbita de entrada nunca acontece).
-    - `Esc` no menu de melhorias fecha sem escolher, perdendo a melhoria.
-  - Objetivo: o dono do projeto decide o comportamento desejado de cada ponto.
-  - Criterio de conclusao: cada ponto implementado ou removido, com teste.
+- [IMPLEMENTADO][BALANCEAMENTO][BUGS] Decisoes de jogo tomadas
+  - Arquivos alterados: `js/gameFunctions.js`, `tests/fixes.test.js`.
+  - Comportamento novo: `+1 PROJETIL` deixa de ser oferecido com 5; o codigo morto de orbes de EXP e pocao foi removido (a cura aos 35 abates continua); os parametros de orbita ignorados saíram de `spawnEnemy()`; `Esc` nao fecha o menu de melhorias. Corrigido o erro `wasFirstUnlock is not defined`, que impedia a ativacao imediata e a atualizacao da HUD ao escolher uma habilidade especial.
+  - Validacao: item 23 da validacao manual.
 
 - [IMPLEMENTADO][DEBUG][LOGGING][CODIGO] Reduzir logs de debug
   - Arquivos alterados: `js/enemy.js` (definicao), `js/gameFunctions.js`.
@@ -1121,19 +1169,14 @@ Ao implementar um item, o Claude deve:
   - Verificado: console vazio durante uma partida no navegador.
   - Validacao: item 14 da validacao manual.
 
-- [PENDENTE][BALANCEAMENTO][CONFIGURACOES][CODIGO] Centralizar configuracoes de balanceamento
-  - Problema atual: numeros de vida, dano, cooldown e spawn estao distribuidos em varios arquivos.
-  - Objetivo: reunir constantes de balanceamento em uma tabela unica.
-  - Arquivos esperados: `js/gameFunctions.js`, `js/player.js`, `js/enemy.js`.
-  - Comportamento desejado: alterar multiplicadores sem procurar dezenas de valores.
-  - Criterio de conclusao: uma configuracao central cobre novos inimigos e habilidades.
+- [IMPLEMENTADO][BALANCEAMENTO][CONFIGURACOES][CODIGO] Tabela central de balanceamento
+  - Arquivo principal: `js/balance.js` (`BALANCE`, imutavel), com `tests/balance.test.js`.
+  - Comportamento novo: jogador, melhorias, inimigos, chefes, ondas, municao, dano e recarga das habilidades, bugigangas e cooperativo saem de uma tabela. Nenhum valor mudou.
+  - Nova oportunidade: levar para a tabela os numeros que ainda estao no codigo (lendarias, efeitos por nivel, melhorias de bugigangas).
 
-- [PENDENTE][DOCUMENTACAO][CODIGO][VALIDACAO] Corrigir inconsistencias de nomes
-  - Problema atual: nomes internos misturam ingles e portugues.
-  - Objetivo: padronizar IDs internos sem alterar textos exibidos.
-  - Arquivos esperados: `js/player.js`, `js/gameFunctions.js`, `SHOOT  N' SURVIVE.html`.
-  - Comportamento desejado: IDs previsiveis e nomes visualmente localizados.
-  - Criterio de conclusao: habilidade basica, especial e lendaria usa convencao consistente.
+- [IMPLEMENTADO][DOCUMENTACAO][CODIGO][VALIDACAO] Nomes internos padronizados
+  - Arquivos alterados: `js/`, `tests/`.
+  - Comportamento novo: `lethal_shot`, `tactical_boomerang`, `potentializer` e variaveis em camelCase, seguindo a secao "Convencao de nomes". Textos exibidos nao mudaram.
 
 - [IMPLEMENTADO][AUDIO][MEMORIA][SEGURANCA][BUGS] Tratamento de audio local
   - Arquivo alterado: `js/gameFunctions.js`.
@@ -1157,23 +1200,34 @@ Ao implementar um item, o Claude deve:
   - Comportamento novo: checkbox no `PERSONALIZAR`, desligado por padrao. Salva volume, musica, nomes e acessibilidade em `localStorage` (`snsSettings`), com validacao ao carregar. Imagens e audio nao sao salvos.
   - Verificado no navegador: as configuracoes voltam apos recarregar.
   - Validacao: item 16 da validacao manual.
-  - Nova oportunidade: oferecer a persistencia tambem no menu de musica e de acessibilidade, ja que hoje o checkbox fica so no `PERSONALIZAR`.
+  - Complemento: a mesma opcao aparece tambem nos menus de musica e de acessibilidade, sempre sincronizada.
 
-- [PENDENTE][COOP][MECANICAS][PROGRESSAO] Melhorar fluxo de partida em dois jogadores
-  - Problema atual: quando um jogador morre, o outro pode continuar, mas a posicao da experiencia depende do jogador vivo mais proximo.
-  - Objetivo: definir claramente pontuacao, revive, espectador e derrota cooperativa.
-  - Arquivos esperados: `js/player.js`, `js/gameFunctions.js`.
-  - Comportamento desejado: regras explicitas para vida zero e compartilhamento de recompensa.
-  - Criterio de conclusao: partida em dois jogadores possui resultado previsivel.
+- [IMPLEMENTADO][COOP][MECANICAS][PROGRESSAO] Queda e reanimacao no cooperativo
+  - Arquivos alterados: `js/player.js`, `js/gameFunctions.js`, `css/style.css`, `tests/coop.test.js`.
+  - Comportamento novo: ver "Dois atiradores". O modo solo nao mudou.
+  - Validacao: item 24 da validacao manual.
 
 - [IMPLEMENTADO][BALANCEAMENTO][HUD][UI/UX] Indicador de dificuldade estimada
   - Arquivos alterados: `js/enemy.js`, `js/gameFunctions.js`, `css/style.css`, `SHOOT  N' SURVIVE.html`.
   - Comportamento novo: as formulas do construtor de `Enemy` viraram funcoes puras (`getEnemyThemeForWave`, `getEnemyClassBaseStats`, `getThemeSpeedMultiplier`, `scaleEnemyHealth`, `scaleEnemyDamage`), reutilizadas por `estimateCommonEnemyStats()`. A equivalencia com o construtor antigo foi verificada em 680 combinacoes, sem diferencas. A HUD mostra `DIFICULDADE` com cor por faixa. `positionPauseButton()` evita que o `PAUSAR` sobreponha o painel.
   - Validacao: item 19 da validacao manual e testes em `tests/`.
-  - Nova oportunidade: incluir densidade de spawn (inimigos por lote e intervalo) no indicador, que hoje considera so a resistencia de um inimigo comum.
+  - Complemento: o texto tambem mostra a densidade de surgimento (ex.: `4 a cada 0.5s`).
 
-- [PENDENTE][CHEFES][BUGS] Aplicar os atributos do Senhor do Caos
-  - Problema atual: o chefe final usa `700 + bossCount * 700` de vida e `35 + bonus` de dano, como os chefes normais, em vez dos 15000 de vida e 50 de dano documentados.
-  - Objetivo: decidir se o valor documentado e o desejado; muda bastante o balanceamento da onda 50.
-  - Arquivos esperados: `js/enemy.js`, `tests/`.
-  - Criterio de conclusao: o teste `todo` correspondente vira um teste normal e passa.
+- [IMPLEMENTADO][VISUAIS][RENDERIZACAO][UI/UX] Refatoracao visual em pixel art
+  - Arquivos: `js/pixelart.js`, `js/pixelscene.js`, `css/pixel.css`, `js/enemy.js`, `js/player.js`, `tests/render.test.js`.
+  - Comportamento novo: ver "Visual em pixel art". Regras, raios e balanceamento nao mudaram.
+  - Validacao: abrir menus, partida, menu de melhorias, pausa, tela final e alto contraste.
+
+- [IMPLEMENTADO][BUGS][UPGRADES] Habilidade especial recem desbloqueada quebrava o jogo
+  - Arquivo principal: `js/gameFunctions.js`, com teste em `tests/fixes.test.js`.
+  - Comportamento novo: `activateSpecialAbilityInstantly()` apenas completa o temporizador; a habilidade dispara no quadro seguinte pelo caminho normal.
+
+- [IMPLEMENTADO][VISUAIS][INIMIGOS][CHEFES][ANIMACAO] Novos modelos, habilidades de chefes e animacoes de ataque
+  - Arquivos: `js/enemyart.js`, `js/bosses.js`, `js/enemy.js`, `js/balance.js`, `tests/bosses.test.js`.
+  - Comportamento novo: ver "Habilidades especiais dos chefes" e "Visual em pixel art".
+  - Validacao: item 25 da validacao manual.
+  - Nova oportunidade: ajustar o balanceamento das habilidades depois de partidas reais.
+
+- [IMPLEMENTADO][CHEFES][BUGS] Atributos do Senhor do Caos
+  - Arquivos alterados: `js/enemy.js`, `js/balance.js`, `tests/enemy.test.js`.
+  - Comportamento novo: 15000 de vida e 50 de dano de contato (o projetil do chefe continua com o dano proprio).

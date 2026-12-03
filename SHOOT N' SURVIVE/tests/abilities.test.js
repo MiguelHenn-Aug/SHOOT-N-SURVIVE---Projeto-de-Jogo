@@ -9,7 +9,7 @@ describe('calculateSpecialAbilityDamage (valores fixos)', () => {
     let g;
     before(() => { ({ game: g } = loadGame()); });
     const table = {
-        letal_shot: 35, plasma_explosion: 20, tactic_boomerang: 17, gravitational_orb: 4,
+        lethal_shot: 35, plasma_explosion: 20, tactical_boomerang: 17, gravitational_orb: 4,
         laser_slash: 15, push: 20, tornado_grenade: 7, zap: 13
     };
 
@@ -28,7 +28,7 @@ describe('calculateSpecialAbilityDamage (valores fixos)', () => {
 
     test('hierarquia: letal > plasma > push > boomerang > laser > zap > tornado > orbe', () => {
         const d = (t) => table[t];
-        const order = ['letal_shot', 'plasma_explosion', 'push', 'tactic_boomerang', 'laser_slash', 'zap', 'tornado_grenade', 'gravitational_orb'];
+        const order = ['lethal_shot', 'plasma_explosion', 'push', 'tactical_boomerang', 'laser_slash', 'zap', 'tornado_grenade', 'gravitational_orb'];
         for (let i = 1; i < order.length; i++) assert.ok(d(order[i - 1]) >= d(order[i]), order[i]);
     });
 

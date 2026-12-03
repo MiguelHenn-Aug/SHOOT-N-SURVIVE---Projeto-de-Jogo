@@ -4,22 +4,22 @@ class Player {
                 this.y = y;
                 this.radius = 15 * GAME_SCALE_FACTOR; // Increased by 50%
                 this.color = color; // Base ship color
-                this.speed = 5; // Base movement speed increased to 5
-                this.maxSpeed = 12; // Higher max speed
-                this.health = 100;
-                this.maxHealth = 100; // Fixed maximum health, does not increase with level
-                this.damage = 20; // Initial damage base is 20
-                this.projectileCount = 1;
-                this.ammo = 15;
-                this.maxAmmo = 15;
+                this.speed = BALANCE.player.speed;
+                this.maxSpeed = BALANCE.player.maxSpeed;
+                this.health = BALANCE.player.health;
+                this.maxHealth = BALANCE.player.health; // Fixed maximum health, does not increase with level
+                this.damage = BALANCE.player.damage;
+                this.projectileCount = BALANCE.player.projectileCount;
+                this.ammo = BALANCE.player.ammo;
+                this.maxAmmo = BALANCE.player.ammo;
                 this.ammoRegenTimer = 0;
                 this.level = 1;
                 this.exp = 0;
-                this.expNeeded = 8;
+                this.expNeeded = BALANCE.player.expNeeded;
                 this.extraExpBonus = 0;
                 this.controls = controls;
                 this.lastShot = 0;
-                this.shotInterval = 588; // Initial fire rate set to ~1.7 shots per second
+                this.shotInterval = BALANCE.player.shotInterval; // ~1.7 shots per second
 
                 this.activeGadget = null;
                 this.gadgetLevels = {
@@ -65,7 +65,15 @@ class Player {
 
                 this.invincible = false;
                 this.invincibleTimer = 0;
-                this.invincibleDuration = 1800; // Longer invincibility duration
+                this.invincibleDuration = BALANCE.player.invincibleMs;
+                this.invincibleOverrideMs = 0; // longer invincibility after being revived
+
+                // Co-op: a downed player waits to be revived by the partner
+                this.isDowned = false;
+                this.reviveProgress = 0;
+                this.timesDowned = 0;
+                this.revivesGiven = 0;
+                this.pendingKillHeal = false;
 
                 this.status = {
                     paralyzed: false,
@@ -96,15 +104,14 @@ class Player {
                     venom: 0,
                     ricochet_bullets: 0,
                     speedy_trigger: 0,
-                    potencializador: 0,
+                    potentializer: 0,
                     bomb_shots: 0,
                     clone_shots: 0,
                 };
                 // Stats derived from legendary abilities
-                this.projectileSpeedMultiplier = 1.2; // Higher base Projectile speed
-                this.ricochet_bulletsEnabled = false;
-                this.bomb_shotsEnabled = false;
-                this.clone_shotsEnabled = false;
+                this.projectileSpeedMultiplier = BALANCE.player.projectileSpeedMultiplier;
+                this.ricochetBulletsEnabled = false;
+                this.bombShotsEnabled = false;
                 
                 // VENOM specific properties
                 this.trailEnabled = false;
@@ -118,16 +125,15 @@ class Player {
                 // this.projectileUpgradeLevel = 0; 
                 
                 this.specialAbilities = {
-                    push: { level: 0, timer: 0, interval: 4800, originalInterval: 4800, active: false, duration: 1200, baseRadius: (120 * 2) * 0.325, damageInterval: 180, lastDamageTime: 0, maxLevel: 10, description: 'Cria uma barreira de energia que captura inimigos e os liberta apenas ao desaparecer. Cada nível aumenta o alcance para agarrar inimigos mais distantes.' }, // maxLevel 10
-                    plasma_explosion: { level: 0, timer: 0, interval: 4400, originalInterval: 4400, projectileCount: 1, baseRadius: 70 * 2, baseDuration: 3500, damageInterval: 500, lastDamageTime: 0, maxLevel: 10, description: 'Lança um projétil que explode ao atingir um inimigo e deixa uma área em chamas.' }, // maxLevel 10
-                    letal_shot: { level: 0, timer: 0, interval: 4200, originalInterval: 4200, sizeMultiplier: 1, maxLevel: 10, description: 'Dispara um projétil perfurante que atravessa inimigos e causa grande dano concentrado.' }, // maxLevel 10
-                    zap: { level: 0, timer: 0, interval: 3300, originalInterval: 3300, maxTargets: 0, maxLevel: 10, description: 'Libera um raio que ricocheteia entre vários inimigos, atingindo vários alvos em cadeia.' }, // maxTargets starts at 0 (adjusted to 3 in applySpecialUpgrade), maxLevel 10
-                    tactic_boomerang: { level: 0, timer: 0, interval: 4200, originalInterval: 4200, projectileCount: 0, baseDistance: 300, lastReturnTime: 0, waitingForReturn: false, maxLevel: 10, description: 'Lança bumerangues que retornam ao jogador. Cada nível adiciona bumerangues extras.' }, // projectileCount starts at 0, maxLevel 10
-                    tornado_grenade: { level: 0, timer: 0, interval: 6600, originalInterval: 6600, duration: 3500, originalDuration: 3500, baseRadius: (50 * 2) * 1.5 * 1.10, damageInterval: 1000, lastDamageTime: 0, maxLevel: 10, areaScale: 1, description: 'Arremessa uma granada que cria um vórtice de energia, puxando inimigos e causando dano ao longo do tempo.' }, // maxLevel 10
+                    push: { level: 0, timer: 0, interval: BALANCE.abilityIntervalMs.push, originalInterval: BALANCE.abilityIntervalMs.push, active: false, duration: 1200, baseRadius: (120 * 2) * 0.325, damageInterval: 180, lastDamageTime: 0, maxLevel: 10, description: 'Cria uma barreira de energia que captura inimigos e os liberta apenas ao desaparecer. Cada nível aumenta o alcance para agarrar inimigos mais distantes.' }, // maxLevel 10
+                    plasma_explosion: { level: 0, timer: 0, interval: BALANCE.abilityIntervalMs.plasma_explosion, originalInterval: BALANCE.abilityIntervalMs.plasma_explosion, projectileCount: 1, baseRadius: 70 * 2, baseDuration: 3500, damageInterval: 500, lastDamageTime: 0, maxLevel: 10, description: 'Lança um projétil que explode ao atingir um inimigo e deixa uma área em chamas.' }, // maxLevel 10
+                    lethal_shot: { level: 0, timer: 0, interval: BALANCE.abilityIntervalMs.lethal_shot, originalInterval: BALANCE.abilityIntervalMs.lethal_shot, sizeMultiplier: 1, maxLevel: 10, description: 'Dispara um projétil perfurante que atravessa inimigos e causa grande dano concentrado.' }, // maxLevel 10
+                    zap: { level: 0, timer: 0, interval: BALANCE.abilityIntervalMs.zap, originalInterval: BALANCE.abilityIntervalMs.zap, maxTargets: 0, maxLevel: 10, description: 'Libera um raio que ricocheteia entre vários inimigos, atingindo vários alvos em cadeia.' }, // maxTargets starts at 0 (adjusted to 3 in applySpecialUpgrade), maxLevel 10
+                    tactical_boomerang: { level: 0, timer: 0, interval: BALANCE.abilityIntervalMs.tactical_boomerang, originalInterval: BALANCE.abilityIntervalMs.tactical_boomerang, projectileCount: 0, baseDistance: 300, lastReturnTime: 0, waitingForReturn: false, maxLevel: 10, description: 'Lança bumerangues que retornam ao jogador. Cada nível adiciona bumerangues extras.' }, // projectileCount starts at 0, maxLevel 10
+                    tornado_grenade: { level: 0, timer: 0, interval: BALANCE.abilityIntervalMs.tornado_grenade, originalInterval: BALANCE.abilityIntervalMs.tornado_grenade, duration: 3500, originalDuration: 3500, baseRadius: (50 * 2) * 1.5 * 1.10, damageInterval: 1000, lastDamageTime: 0, maxLevel: 10, areaScale: 1, description: 'Arremessa uma granada que cria um vórtice de energia, puxando inimigos e causando dano ao longo do tempo.' }, // maxLevel 10
                     gravitational_orb: { level: 0, timer: 0, orbitDuration: 4000, restDuration: 3000, interval: 4000 + 3000, originalInterval: 4000 + 3000, orbitRadius: 210, angularVelocity: 0.003, damageInterval: 500, lastDamageTime: 0, maxLevel: 10, originalShotInterval: 1000, description: 'Cria um ORBE gravitacional que orbita o jogador, puxando e danificando inimigos próximos.' },
-                    laser_slash: { level: 0, timer: 0, interval: 3000, originalInterval: 3000, range: 252, arcWidth: Math.PI / 2, damageInterval: 50, originalDamageInterval: 50, lastDamageTime: 0, maxLevel: 10, description: 'Desliza uma lâmina de energia à frente em um arco, cortando inimigos e abrindo espaço.' } // maxLevel 10
+                    laser_slash: { level: 0, timer: 0, interval: BALANCE.abilityIntervalMs.laser_slash, originalInterval: BALANCE.abilityIntervalMs.laser_slash, range: 252, arcWidth: Math.PI / 2, damageInterval: 50, originalDamageInterval: 50, lastDamageTime: 0, maxLevel: 10, description: 'Desliza uma lâmina de energia à frente em um arco, cortando inimigos e abrindo espaço.' } // maxLevel 10
                 };
-                this.cooldownsHalved = false;
                 this.kills = 0;
                 this.image = image; // Custom ship image
                 this.name = name;
@@ -145,8 +151,8 @@ class Player {
                 this.speedyTriggerLastHitTime = 0;
                 this.speedyTriggerMoveBonusPercent = 0;
                 this.speedyTriggerLastAttackTime = 0;
-                this.potentializadorBonusDamage = 0;
-                this.potentializadorUnlockedAbilityIds = {};
+                this.potentializerBonusDamage = 0;
+                this.potentializerUnlockedAbilityIds = {};
 
                 // ZAP animation properties
                 this.zapAnimationScale = 1;
@@ -171,14 +177,14 @@ class Player {
                 if (this.specialAbilities.zap) { // Added null check here
                     this.specialAbilities.zap.damage = calculateSpecialAbilityDamage(this, 'zap');
                 }
-                if (this.specialAbilities.tactic_boomerang) {
-                    this.specialAbilities.tactic_boomerang.damage = calculateSpecialAbilityDamage(this, 'tactic_boomerang');
+                if (this.specialAbilities.tactical_boomerang) {
+                    this.specialAbilities.tactical_boomerang.damage = calculateSpecialAbilityDamage(this, 'tactical_boomerang');
                 }
                 if (this.specialAbilities.plasma_explosion) {
                     this.specialAbilities.plasma_explosion.damage = calculateSpecialAbilityDamage(this, 'plasma_explosion');
                 }
-                if (this.specialAbilities.letal_shot) {
-                    this.specialAbilities.letal_shot.damage = calculateSpecialAbilityDamage(this, 'letal_shot');
+                if (this.specialAbilities.lethal_shot) {
+                    this.specialAbilities.lethal_shot.damage = calculateSpecialAbilityDamage(this, 'lethal_shot');
                 }
                 if (this.specialAbilities.gravitational_orb) {
                     this.specialAbilities.gravitational_orb.damage = calculateSpecialAbilityDamage(this, 'gravitational_orb');
@@ -192,6 +198,8 @@ class Player {
             }
 
             update(deltaTime) {
+                if (this.isDowned) return; // no movement, shooting, abilities or gadgets
+
                 let moveX = 0;
                 let moveY = 0;
 
@@ -311,9 +319,10 @@ class Player {
                 // Invincibility
                 if (this.invincible) {
                     this.invincibleTimer += deltaTime;
-                    if (this.invincibleTimer >= this.invincibleDuration) {
+                    if (this.invincibleTimer >= (this.invincibleOverrideMs || this.invincibleDuration)) {
                         this.invincible = false;
                         this.invincibleTimer = 0;
+                        this.invincibleOverrideMs = 0;
                     }
                 }
 
@@ -351,11 +360,11 @@ class Player {
 
                 if (this.ammo < this.maxAmmo) {
                     this.ammoRegenTimer += deltaTime;
-                    while (this.ammoRegenTimer >= 3500 && this.ammo < this.maxAmmo) {
-                        const regenAmount = Math.min(2, this.maxAmmo - this.ammo);
+                    while (this.ammoRegenTimer >= BALANCE.player.ammoRegenMs && this.ammo < this.maxAmmo) {
+                        const regenAmount = Math.min(BALANCE.player.ammoRegenAmount, this.maxAmmo - this.ammo);
                         this.ammo += regenAmount;
                         this.ammo = Math.min(this.ammo, this.maxAmmo);
-                        this.ammoRegenTimer -= 3500;
+                        this.ammoRegenTimer -= BALANCE.player.ammoRegenMs;
                     }
                 } else {
                     this.ammoRegenTimer = 0;
@@ -414,6 +423,8 @@ class Player {
             }
 
             takeDamage(amount) {
+                if (this.isDowned) return;
+
                 if (this.gadgetState && this.gadgetState.immuneShieldActive) {
                     return; // Negate all damage while shield is active
                 }
@@ -424,12 +435,12 @@ class Player {
 
                 if (!this.invincible) {
                     this.health -= Math.floor(amount);
-                    if (this.health <= 0) {
-                        this.health = 0;
-                        endGameSession('defeat'); // Display Game Over screen (Defeat)
-                    }
                     this.invincible = true;
                     this.invincibleTimer = 0;
+                    if (this.health <= 0) {
+                        this.health = 0;
+                        onPlayerHealthDepleted(this);
+                    }
                 }
             }
 
@@ -491,9 +502,9 @@ class Player {
                 if (this.exp < 0) {
                     this.exp = 0;
                 }
-                this.expNeeded += 3; // Progression: 8, 11, 14, 17...
+                this.expNeeded += BALANCE.player.expNeededPerLevel; // Progression: 8, 11, 14, 17...
 
-                this.damage += 5; // +5 damage per level
+                this.damage += BALANCE.player.damagePerLevel;
                 this.updateSpecialAbilityDamages();
 
                 const isLegendaryLevel = this.level >= 10 && this.level % 10 === 0 && !hasAllLegendaryAbilities(this);
@@ -603,10 +614,10 @@ class Player {
                 }
 
                 // Ability: Piercing Ray (LETHAL SHOT)
-                if (this.specialAbilities.letal_shot.level > 0) {
-                    this.specialAbilities.letal_shot.timer += deltaTime;
-                    if (this.specialAbilities.letal_shot.timer >= this.specialAbilities.letal_shot.interval) {
-                        this.specialAbilities.letal_shot.timer = 0;
+                if (this.specialAbilities.lethal_shot.level > 0) {
+                    this.specialAbilities.lethal_shot.timer += deltaTime;
+                    if (this.specialAbilities.lethal_shot.timer >= this.specialAbilities.lethal_shot.interval) {
+                        this.specialAbilities.lethal_shot.timer = 0;
 
                         let targetEnemy;
                         // Prioritize boss for LETHAL SHOT
@@ -627,12 +638,12 @@ class Player {
                         
                         // Removes the wind trail that causes Damage. The ability should only be a Projectile that pierces everything.
                         // It should increase 20% in size at each Level, except for Level 1, this change affects Level 2 onwards.
-                        const letalShotRadius = (GAME_SCALE_FACTOR * 12) * (this.specialAbilities.letal_shot.level === 1 ? 1 : 1 + (this.specialAbilities.letal_shot.level - 1) * 0.2);
-                        let letalShotSpeed = (6 * this.projectileSpeedMultiplier);
+                        const lethalShotRadius = (GAME_SCALE_FACTOR * 12) * (this.specialAbilities.lethal_shot.level === 1 ? 1 : 1 + (this.specialAbilities.lethal_shot.level - 1) * 0.2);
+                        let lethalShotSpeed = (6 * this.projectileSpeedMultiplier);
                         
                         // LETHAL SHOT - Level 10: Will move much faster and launch 3 additional LETHAL SHOTS
-                        if (this.specialAbilities.letal_shot.level === 10) {
-                            letalShotSpeed *= 1.5; // Example: 50% faster
+                        if (this.specialAbilities.lethal_shot.level === 10) {
+                            lethalShotSpeed *= 1.5; // Example: 50% faster
                             
                             // Launch 3 additional shots in cardinal/diagonal positions relative to the original attack
                             const additionalAngles = [
@@ -645,12 +656,12 @@ class Player {
                                 projectiles.push({
                                     x: this.x,
                                     y: this.y,
-                                    radius: letalShotRadius,
-                                    speed: letalShotSpeed,
+                                    radius: lethalShotRadius,
+                                    speed: lethalShotSpeed,
                                     angle: extraAngle,
-                                    damage: this.specialAbilities.letal_shot.damage,
+                                    damage: this.specialAbilities.lethal_shot.damage,
                                     color: '#FF69B4',
-                                    type: 'letal_shot',
+                                    type: 'lethal_shot',
                                     isBasicProjectile: false, // Added to identify special projectiles
                                     player: this,
                                     enemiesHit: new Set(), // Changed to Set
@@ -664,16 +675,16 @@ class Player {
                             });
                         }
 
-                        // Always launch the main letal_shot
+                        // Always launch the main lethal_shot
                         projectiles.push({
                             x: this.x,
                             y: this.y,
-                            radius: letalShotRadius,
-                            speed: letalShotSpeed,
+                            radius: lethalShotRadius,
+                            speed: lethalShotSpeed,
                             angle: angle,
-                            damage: this.specialAbilities.letal_shot.damage,
+                            damage: this.specialAbilities.lethal_shot.damage,
                             color: '#FF69B4', // Pink
-                            type: 'letal_shot',
+                            type: 'lethal_shot',
                             isBasicProjectile: false, // Added to identify special projectiles
                             player: this,
                             enemiesHit: new Set(), // Changed to Set
@@ -834,8 +845,8 @@ class Player {
                 }
 
                 // Ability: Boomerang Drone (TACTICAL BOOMERANG)
-                if (this.specialAbilities.tactic_boomerang.level > 0) {
-                    const tacticBoomerang = this.specialAbilities.tactic_boomerang;
+                if (this.specialAbilities.tactical_boomerang.level > 0) {
+                    const tacticBoomerang = this.specialAbilities.tactical_boomerang;
                     const now = Date.now();
 
                     if (tacticBoomerang.waitingForReturn) {
@@ -867,14 +878,14 @@ class Player {
                                 baseAngle = Math.random() * Math.PI * 2;
                             }
                             
-                            const tactic_BOOMERANG_SPREAD_ANGLE = 0.1; // Small spread for drones
+                            const TACTICAL_BOOMERANG_SPREAD_ANGLE = 0.1; // Small spread for drones
                             // Boomerang now has a FIXED distance, regardless of level.
                             const fixedBoomerangDistance = 520; // Increased tactical boomerang reach
                             const wasBoomerangQueueEmpty = this.boomerangLaunchQueue.length === 0;
 
                             // Launch sequentially if more than one projectile
-                            for (let i = 0; i < Math.max(1, this.specialAbilities.tactic_boomerang.projectileCount); i++) {
-                                const angleOffset = (i - (this.specialAbilities.tactic_boomerang.projectileCount - 1) / 2) * tactic_BOOMERANG_SPREAD_ANGLE;
+                            for (let i = 0; i < Math.max(1, this.specialAbilities.tactical_boomerang.projectileCount); i++) {
+                                const angleOffset = (i - (this.specialAbilities.tactical_boomerang.projectileCount - 1) / 2) * TACTICAL_BOOMERANG_SPREAD_ANGLE;
                                 
                                 this.boomerangLaunchQueue.push({ // Add to queue instead of direct launch
                                     x: this.x,
@@ -882,9 +893,9 @@ class Player {
                                     radius: (12 * GAME_SCALE_FACTOR), // Drone with 50% more
                                     speed: (5 * this.projectileSpeedMultiplier),
                                     angle: baseAngle + angleOffset,
-                                    damage: calculateSpecialAbilityDamage(this, 'tactic_boomerang'),
+                                    damage: calculateSpecialAbilityDamage(this, 'tactical_boomerang'),
                                     color: '#36454F', // Dark Gray
-                                    type: 'tactic_boomerang',
+                                    type: 'tactical_boomerang',
                                     isBasicProjectile: false, // Added to identify special projectiles
                                     player: this,
                                     initialX: this.x,
@@ -898,9 +909,9 @@ class Player {
                                     pierceCount: 999, // Allows piercing
                                     enemiesHit: new Set(), // Using a Set for efficient tracking of hits during one pass (out or back)
                                     // TACTICAL BOOMERANG - Level 10: Pushes hit Enemies
-                                    pushOnHit: this.specialAbilities.tactic_boomerang.level === 10,
+                                    pushOnHit: this.specialAbilities.tactical_boomerang.level === 10,
                                     // New: Explosion on hit at max level
-                                    explodeOnHit: this.specialAbilities.tactic_boomerang.level === 10,
+                                    explodeOnHit: this.specialAbilities.tactical_boomerang.level === 10,
                                     trailPoints: [], // For the new drawing trace (will be empty since trail is removed)
                                     maxTrailPoints: 0, // No trail points
                                 });
@@ -942,137 +953,71 @@ class Player {
                 }
             }
 
+            // Ship body: built-in pixel sprite, or the custom image reduced to pixels
+            getBodySprite() {
+                if (!this.image) return PixelArt.playerSprite(this.playerNumber);
+                if (!this.image.pixelSprite) {
+                    this.image.pixelSprite = PixelArt.pixelateImage(this.image, this.playerNumber);
+                }
+                return this.image.pixelSprite;
+            }
+
+            // Weapon drawn in the already rotated context, pointing along +x
+            drawWeapon(c, withFlash) {
+                const px = PixelArt.PX;
+                const length = this.radius * 1.8;
+                const offset = this.radius * 0.8;
+                const expansion = 1 + this.weaponAnimationScale;
+                const barrelLength = PixelArt.snap(length * 0.7 * expansion);
+                const barrelHalf = this.weaponAnimationScale > 0.15 ? px * 2 : px;
+                const barrelColor = this.playerNumber === 1 ? '#ADD8E6' : '#FF1493';
+                const handleX = PixelArt.snap(offset - length * 0.2);
+
+                // Handle (does not recoil)
+                PixelArt.pxRect(c, handleX - px, -px * 3, px * 6, px * 6, PixelArt.OUTLINE);
+                PixelArt.pxRect(c, handleX, -px * 2, px * 4, px * 4, '#E0E0E0');
+
+                // Barrel (expands while firing)
+                const barrelX = PixelArt.snap(offset);
+                PixelArt.pxRect(c, barrelX, -barrelHalf - px, barrelLength + px, barrelHalf * 2 + px * 2, PixelArt.OUTLINE);
+                PixelArt.pxRect(c, barrelX, -barrelHalf, barrelLength, barrelHalf * 2, barrelColor);
+                PixelArt.pxRect(c, barrelX, -barrelHalf, barrelLength, px, '#FFFFFF');
+
+                if (withFlash && this.weaponAnimationTimer > 0) {
+                    const strength = this.weaponAnimationTimer / this.weaponAnimationDuration;
+                    const flash = PixelArt.sprite(strength > 0.5 ? 'flashA' : 'flashB',
+                        { W: '#FFFFB4', Y: '#FFF000', O: '#FFA500' }, 'muzzle');
+                    PixelArt.blit(c, flash, barrelX + barrelLength + px * 2, 0, 0, 1);
+                }
+            }
+
             draw() {
+                // Weapon points at the closest enemy; down by default
+                const targetEnemy = findClosestEnemy(this);
+                const weaponAngle = targetEnemy
+                    ? Math.atan2(targetEnemy.y - this.y, targetEnemy.x - this.x)
+                    : Math.PI / 2;
+
+                const body = this.getBodySprite();
+                PixelArt.blit(ctx, body, this.x, this.y, 0, (this.radius * 2) / (body.width * PixelArt.PX));
+
                 ctx.save();
                 ctx.translate(this.x, this.y);
-
-                // Draw player as an octagon (default or image-filled)
-                const sides = 8;
-                const angleStep = (Math.PI * 2) / sides;
-                const shapePath = new Path2D();
-                for (let i = 0; i < sides; i++) {
-                    const angle = i * angleStep - Math.PI / 8;
-                    const px = Math.cos(angle) * this.radius;
-                    const py = Math.sin(angle) * this.radius;
-                    if (i === 0) {
-                        shapePath.moveTo(px, py);
-                    } else {
-                        shapePath.lineTo(px, py);
-                    }
-                }
-                shapePath.closePath();
-
-                const playerOutlineColor = this.playerNumber === 1 ? '#082b54' : '#2d003f';
-                const playerFillColor = this.playerNumber === 1 ? 'rgba(0, 255, 255, 0.88)' : 'rgba(128, 0, 128, 0.88)';
-
-                if (this.image) {
-                    ctx.save();
-                    ctx.clip(shapePath);
-                    ctx.drawImage(this.image, -this.radius, -this.radius, this.radius * 2, this.radius * 2);
-                    ctx.restore();
-                    ctx.strokeStyle = playerOutlineColor;
-                    ctx.lineWidth = 4;
-                    ctx.stroke(shapePath);
-                } else {
-                    ctx.fillStyle = playerFillColor;
-                    ctx.fill(shapePath);
-                    ctx.strokeStyle = playerOutlineColor;
-                    ctx.lineWidth = 3;
-                    ctx.stroke(shapePath);
-                }
-
-                // Draw weapon and effects around the player
-                // No additional restore here to preserve player-local coordinates
-
-                // Calculate weapon position relative to player and current angle
-                let weaponAngle = 0;
-                let targetEnemy = findClosestEnemy(this);
-                if (targetEnemy) {
-                    weaponAngle = Math.atan2(targetEnemy.y - this.y, targetEnemy.x - this.x);
-                } else {
-                    // Default direction if no enemy, e.g., straight right or last movement direction
-                    weaponAngle = Math.PI / 2; // Point weapon upwards by default
-                }
-                
-                // Rotate to point towards target
                 ctx.rotate(weaponAngle);
-
-                // Increased weapon size slightly (from 1.7 to 1.8 for length, from 0.5 to 0.6 for width)
-                const baseWeaponLength = this.radius * 1.8; 
-                const baseWeaponWidth = this.radius * 0.6;
-                const weaponOffset = this.radius * 0.8; // Offset from player center
-                
-                // Calculate barrel expansion
-                const currentExpansionFactor = 1 + this.weaponAnimationScale; // Apply expansion here
-                const expandedBarrelLength = baseWeaponLength * 0.7 * currentExpansionFactor;
-                const expandedBarrelWidth = baseWeaponWidth / 2 * currentExpansionFactor;
-                
-                // Weapon Body (light grey)
-                ctx.fillStyle = '#E0E0E0'; // Light gray
-                ctx.strokeStyle = 'black';
-                ctx.lineWidth = 2;
-
-                // Handle (base, does not recoil)
-                ctx.beginPath();
-                ctx.rect(weaponOffset - baseWeaponLength * 0.2, -baseWeaponWidth / 2, baseWeaponLength * 0.3, baseWeaponWidth); // Handle
-                ctx.fill();
-                ctx.stroke();
-
-                // Barrel (expands and changes color based on player)
-                // Weapon barrel for PLAYER 1: LIGHT BLUE, PLAYER 2: DEEP PINK
-                const barrelColor = (this.playerNumber === 1) ? '#ADD8E6' : '#FF1493'; 
-                ctx.fillStyle = barrelColor;
-                ctx.beginPath();
-                // Barrel drawing starting from weaponOffset, expanding
-                ctx.rect(weaponOffset, -expandedBarrelWidth / 2, expandedBarrelLength, expandedBarrelWidth); 
-                ctx.fill();
-                ctx.stroke();
-                
-                // Muzzle (flares up)
-                if (this.weaponAnimationTimer > 0) {
-                    const muzzleGlowAlpha = this.weaponAnimationTimer / this.weaponAnimationDuration;
-                    ctx.fillStyle = `rgba(255, 200, 0, ${muzzleGlowAlpha})`; // Orange-yellow glow
-                    ctx.beginPath();
-                    ctx.arc(weaponOffset + expandedBarrelLength, 0, baseWeaponWidth * 0.6 * muzzleGlowAlpha, 0, Math.PI * 2); // Muzzle at end of expanded barrel
-                    ctx.fill();
-                }
-
-                ctx.restore(); // Restore context after drawing weapon
-
-                // CLONING: Draws the second weapon on the other side of the player, purely aesthetic
+                this.drawWeapon(ctx, true);
+                // CLONING: purely aesthetic second weapon on the opposite side
                 if (this.legendaryAbilitiesLevels.clone_shots > 0) {
-                    ctx.save();
-                    ctx.translate(this.x, this.y);
-                    // Rotate 180 degrees from the first weapon's angle
-                    ctx.rotate(weaponAngle + Math.PI);
-
-                    ctx.fillStyle = '#E0E0E0'; // Light gray
-                    ctx.strokeStyle = 'black';
-                    ctx.lineWidth = 2;
-
-                    // Handle (base)
-                    ctx.beginPath();
-                    ctx.rect(weaponOffset - baseWeaponLength * 0.2, -baseWeaponWidth / 2, baseWeaponLength * 0.3, baseWeaponWidth);
-                    ctx.fill();
-                    ctx.stroke();
-
-                    // Barrel (expands and changes color based on player)
-                    ctx.fillStyle = barrelColor;
-                    ctx.beginPath();
-                    ctx.rect(weaponOffset, -expandedBarrelWidth / 2, expandedBarrelLength, expandedBarrelWidth);
-                    ctx.fill();
-                    ctx.stroke();
-
-                    ctx.restore();
+                    ctx.rotate(Math.PI);
+                    this.drawWeapon(ctx, false);
                 }
+                ctx.restore();
 
-                // Invincibility effect (kept because it's a game mechanic, not just visual flair)
+                // Invincibility ring (game state feedback); blinks unless effects are reduced
                 if (this.invincible) {
-                    ctx.beginPath();
-                    ctx.arc(this.x, this.y, this.radius + 8 + Math.sin(gameTime / 50) * 3, 0, Math.PI * 2);
-                    ctx.strokeStyle = 'rgba(0, 255, 255, 0.8)'; // Cyan neon
-                    ctx.lineWidth = 3;
-                    ctx.stroke();
+                    const steady = typeof reduceEffects !== 'undefined' && reduceEffects;
+                    if (steady || Math.floor(Date.now() / 100) % 2 === 0) {
+                        PixelArt.pxRing(ctx, this.x, this.y, this.radius + 8, 1, '#00FFFF');
+                    }
                 }
 
                 // NOTE: per-player canvas ammo bars removed — HUD DOM shows each player's ammo.

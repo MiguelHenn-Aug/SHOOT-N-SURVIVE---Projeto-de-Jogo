@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const SCRIPTS = ['js/enemy.js', 'js/player.js', 'js/gameFunctions.js'];
+const SCRIPTS = ['js/balance.js', 'js/pixelart.js', 'js/enemyart.js', 'js/enemy.js', 'js/player.js', 'js/pixelscene.js', 'js/bosses.js', 'js/gameFunctions.js'];
 
 const noop = function () {};
 
@@ -100,12 +100,18 @@ function loadGame(opts = {}) {
     const source = SCRIPTS.map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n;\n');
     const epilogue = `
 ;globalThis.__game = {
-    Enemy, Player,
+    Enemy, Player, PixelArt, BossAbilities, BOSS_KITS, getBossKit, makeEnemyPalette, ENEMY_ATTACK_ANIM, BOSS_VISUAL_EXTENT,
+    get bossHazards() { return bossHazards; }, get enemiesDefeatedThisWave() { return enemiesDefeatedThisWave; }, ENEMY_VISUAL_EXTENT, draw, initBackground, setPersistSettingsEnabled,
+    get specialEffects() { return specialEffects; }, get particles() { return particles; },
+    set backgroundVariant(v) { backgroundVariant = v; }, updateCoopRevive, activateCosmicGadget, SPECIAL_ABILITIES, LEGENDARY_ABILITIES, COSMIC_GADGETS, Game, startGame, resetGame, endGameSession, controls, BALANCE,
+    get floatingDamagePopups() { return floatingDamagePopups; }, get upgradingPlayer() { return upgradingPlayer; }, set upgradingPlayer(v) { upgradingPlayer = v; },
+    getSpawnBandForWave, getGadgetCooldownMs,
     debugLog, getEnemyThemeForWave, getEnemyClassBaseStats, scaleEnemyHealth, scaleEnemyDamage,
     estimateCommonEnemyStats, calculateSpecialAbilityDamage, escapeHTML, sanitizePlayerName,
     nextWave, update, updateDifficultyIndicator, fireBasicProjectiles, getAmmoDropRestoreAmount,
     getWaveEnemyCount, getEffectiveShotInterval, collectSettings, saveSettings, loadSettings,
-    clearSavedSettings, spawnAmmoDrop, applyBasicUpgrade,
+    clearSavedSettings, spawnAmmoDrop, applyBasicUpgrade, applySpecialUpgrade, applyLegendaryCommand,
+    filterAvailableBasicUpgrades, showUpgradeSelectionMenu, showPauseMenu, hidePauseMenu, handleEnemyDefeat,
     updateUI, hideAllMenus, spawnEnemy, handleWindowResize, getShotsPerSecondText,
     get enemiesDefeated() { return enemiesDefeated; }, get gameTime() { return gameTime; },
     get waveLevel() { return waveLevel; }, set waveLevel(v) { waveLevel = v; },

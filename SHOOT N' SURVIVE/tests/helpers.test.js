@@ -54,7 +54,9 @@ describe('indicador de dificuldade', () => {
     test('mostra vida/dano de estimateCommonEnemyStats', () => {
         const t = run(1, 20);
         const est = g.estimateCommonEnemyStats(1, 1);
-        assert.equal(t, `MODERADA · VIDA ~${est.health} · DANO ~${est.damage}`);
+        assert.equal(t, `MODERADA · VIDA ~${est.health} · DANO ~${est.damage} · 1 a cada 0.7s`);
+        assert.match(run(3, 20), /2 a cada 0.6s$/);
+        assert.match(run(6, 20), /4 a cada 0.5s$/);
     });
 
     test('limites dos rotulos (golpes para matar: <=1, <=3, <=6, acima) com vida 33 (onda 3)', () => {

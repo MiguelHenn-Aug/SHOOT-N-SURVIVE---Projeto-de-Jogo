@@ -265,10 +265,11 @@ describe('chefes', () => {
         assert.equal(b.isBoss, true);
     });
 
-    test('onda 50: vida 15000 e dano 50 (Claude.md)', { todo: 'BUG: Claude.md diz vida base 15000/dano base 50 para o Senhor do Caos, mas o construtor usa 700+700*bossCount e dano 35+bonus para todo chefe (enemy.js ~L141-146)' }, () => {
+    test('onda 50: vida 15000 e dano 50', () => {
         g.waveLevel = 50; g.bossCount = 9;
         const b = new g.Enemy(0, 0, true);
         assert.equal(b.health, 15000);
+        assert.equal(b.maxHealth, 15000);
         assert.equal(b.damage, 50);
     });
 });

@@ -352,11 +352,11 @@ describe('melhorias basicas (applyBasicUpgrade)', () => {
         g.setPlayers([p]);
     });
 
-    test('dano +5; projetil +1 sem limite', () => {
+    test('dano +5; projetil +1 ate 5', () => {
         g.applyBasicUpgrade('damage', p);
         assert.equal(p.damage, 25);
         for (let i = 0; i < 10; i++) g.applyBasicUpgrade('projectile', p);
-        assert.equal(p.projectileCount, 11);
+        assert.equal(p.projectileCount, 5);
     });
 
     test('velocidade: +0.5 movimento, +0.5 mult. de projetil, -25 ms (min 16)', () => {

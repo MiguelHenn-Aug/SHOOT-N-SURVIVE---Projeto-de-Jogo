@@ -1,6 +1,7 @@
 // Game settings
         const canvas = document.getElementById('gameCanvas');
-        const ctx = canvas.getContext('2d');
+        const screenCtx = canvas.getContext('2d');
+        let ctx = screenCtx; // aponta para o buffer de baixa resolucao enquanto o mundo e desenhado
 
         // Adjust canvas size to window
         canvas.width = window.innerWidth;
@@ -14,12 +15,11 @@
         let enemies = [];
         let projectiles = [];
         let particles = []; // This array is for all types of particles (visual and trail damage)
-        let expOrbs = [];
         let ammoDrops = [];
         let ammoDropTimer = 0;
-        const AMMO_DROP_INTERVAL = 4000; // Spawn ammo drop every 4 seconds
-        const MAX_AMMO_DROPS_SINGLE = 3;
-        const MAX_AMMO_DROPS_MULTI = 5;
+        const AMMO_DROP_INTERVAL = BALANCE.ammoDrops.intervalMs;
+        const MAX_AMMO_DROPS_SINGLE = BALANCE.ammoDrops.maxSolo;
+        const MAX_AMMO_DROPS_MULTI = BALANCE.ammoDrops.maxCoop;
         function getMaxAmmoDrops() {
             return players.length > 1 ? MAX_AMMO_DROPS_MULTI : MAX_AMMO_DROPS_SINGLE;
         }
@@ -36,16 +36,12 @@
             let enemiesDefeatedThisWave = 0;
             let waveClearTimer = 0;
             let showWaveClearedText = false;
-        let enemiesDefeatedSinceLastPotion = 0;
         let enemiesDefeated = 0; // total kills in the session (reset in startGame)
         let gameTime = 0; // advanced by the game timer (reset in startGame)
         let lastTime = 0;
         let upgradeSelectionMenuVisible = false;
         let upgradingPlayer = null;
         let waveLevel = 1;
-        let waveTimer = 0;
-        let waveDuration = 30000; // Waves last less (more action)
-        let bossSpawned = false;
         let bossCount = 0;
         let finalBossDefeated = false; // New flag for final boss
         let gameTimerIntervalId = null; // ID for the setInterval for game time UI
@@ -105,11 +101,12 @@
         let selectedMenuOptionIndex = 0;
 
         // Constant for the angular spread of basic Projectiles (lasers)
+        const MAX_PROJECTILES_PER_VOLLEY = BALANCE.upgrades.maxProjectiles;
         const PROJECTILE_SPREAD_ANGLE = 0.03; // More focused
 
         // Global variables to track boomerang drone animation state
-        let tactic_boomerangAnimationState = 0;
-        const tactic_BOOMERANG_ROTATION_SPEED = 0.18; // Slightly faster rotation
+        let tacticalBoomerangAnimationState = 0;
+        const TACTICAL_BOOMERANG_ROTATION_SPEED = 0.18; // Slightly faster rotation
 
         // Scale factor to increase player, enemy, and projectile sizes by 50%
         const GAME_SCALE_FACTOR = 1.5;
@@ -211,314 +208,11 @@
             return Math.sqrt(dx * dx + dy * dy);
         }
 
-        function drawGalaxyBackground() {
-            ctx.save();
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.globalCompositeOperation = 'source-over';
-            ctx.globalAlpha = 1;
-
-            // Space background gradient
-            const bgGradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-            bgGradient.addColorStop(0, '#03010a');
-            bgGradient.addColorStop(0.3, '#08041a');
-            bgGradient.addColorStop(0.65, '#0f0828');
-            bgGradient.addColorStop(1, '#020108');
-            ctx.fillStyle = bgGradient;
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            const screenCenterX = canvas.width / 2;
-            const screenCenterY = canvas.height / 2;
-
-            // Draw subtle twinkling stars across the map
-            let decorativeStarIndex = 0;
-            for (const star of galaxyStars) {
-                if (reduceEffects && (decorativeStarIndex++ & 1)) continue; // REDUZIR EFEITOS: draw only half of the decorative stars
-                const px = ((star.worldX - cameraX) * star.parallax) + screenCenterX;
-                const py = ((star.worldY - cameraY) * star.parallax) + screenCenterY;
-                const twinklePhase = Math.sin((backgroundAnimationTime / 1200) + star.twinkle) * 0.35 + 0.65;
-                const opacity = Math.max(0.12, Math.min(0.9, star.brightness * twinklePhase));
-                ctx.fillStyle = `rgba(255, 255, 255, ${opacity})`;
-                ctx.beginPath();
-                ctx.arc(px, py, star.radius, 0, Math.PI * 2);
-                ctx.fill();
-            }
-
-            // Screen-aligned stars ensure the whole canvas feels filled, even at the borders
-            for (const star of screenStars) {
-                if (reduceEffects && (decorativeStarIndex++ & 1)) continue;
-                const opacity = Math.max(0.06, Math.min(0.7, star.brightness * (Math.sin((backgroundAnimationTime / 1400) + star.twinkle) * 0.3 + 0.7)));
-                ctx.fillStyle = `rgba(255, 255, 255, ${opacity})`;
-                ctx.beginPath();
-                ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
-                ctx.fill();
-            }
-
-
-            if (backgroundVariant === 'planet' && bigGalaxy) {
-                const gx = ((bigGalaxy.worldX - cameraX) * bigGalaxy.parallax) + screenCenterX;
-                const gy = ((bigGalaxy.worldY - cameraY) * bigGalaxy.parallax) + screenCenterY;
-                const baseRadius = bigGalaxy.radius;
-                const ringAngle = -0.18;
-
-                // Planet glow and subtle atmosphere
-                const planetAtmosphere = ctx.createRadialGradient(gx, gy, baseRadius * 0.15, gx, gy, baseRadius * 1.8);
-                planetAtmosphere.addColorStop(0, 'rgba(236, 244, 255, 0.22)');
-                planetAtmosphere.addColorStop(0.65, 'rgba(26, 18, 45, 0.08)');
-                planetAtmosphere.addColorStop(1, 'rgba(6, 4, 12, 0)');
-                ctx.fillStyle = planetAtmosphere;
-                ctx.beginPath();
-                ctx.arc(gx, gy, baseRadius * 1.6, 0, Math.PI * 2);
-                ctx.fill();
-
-                // Main planet body
-                const planetGradient = ctx.createRadialGradient(gx - baseRadius * 0.22, gy - baseRadius * 0.18, baseRadius * 0.18, gx, gy, baseRadius);
-                planetGradient.addColorStop(0, '#fff0db');
-                planetGradient.addColorStop(0.35, '#e5cab2');
-                planetGradient.addColorStop(0.75, '#b39269');
-                planetGradient.addColorStop(1, '#7c593c');
-                ctx.fillStyle = planetGradient;
-                ctx.beginPath();
-                ctx.arc(gx, gy, baseRadius, 0, Math.PI * 2);
-                ctx.fill();
-
-                // Surface bands and cloud streaks
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-                ctx.lineWidth = 6;
-                for (let band = 0; band < 4; band++) {
-                    const bandOffset = -0.4 + band * 0.25;
-                    ctx.beginPath();
-                    ctx.ellipse(gx, gy + baseRadius * bandOffset, baseRadius * (0.88 - band * 0.06), baseRadius * 0.18, -0.14, 0, Math.PI * 2);
-                    ctx.stroke();
-                }
-
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-                for (let i = 0; i < 10; i++) {
-                    const angle = i * (Math.PI * 2 / 10) + (i % 2) * 0.5;
-                    const x = gx + Math.cos(angle) * baseRadius * (0.35 + i * 0.02);
-                    const y = gy + Math.sin(angle) * baseRadius * 0.2;
-                    ctx.beginPath();
-                    ctx.ellipse(x, y, baseRadius * 0.05, baseRadius * 0.01, angle, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-
-                // Shaded atmospheric fleck
-                ctx.fillStyle = 'rgba(20, 10, 10, 0.14)';
-                ctx.beginPath();
-                ctx.ellipse(gx + baseRadius * 0.28, gy - baseRadius * 0.12, baseRadius * 0.34, baseRadius * 0.12, -0.2, 0, Math.PI * 2);
-                ctx.fill();
-
-                // Ring shadows and details
-                ctx.save();
-                ctx.translate(gx, gy);
-                ctx.rotate(ringAngle);
-
-                const ringColors = [
-                    'rgba(210, 190, 160, 0.22)',
-                    'rgba(220, 200, 170, 0.16)',
-                    'rgba(180, 150, 120, 0.1)'
-                ];
-
-                for (let ringIndex = 0; ringIndex < 3; ringIndex++) {
-                    ctx.strokeStyle = ringColors[ringIndex];
-                    ctx.lineWidth = 12 - ringIndex * 3;
-                    ctx.beginPath();
-                    ctx.ellipse(0, 0, baseRadius * (1.65 + ringIndex * 0.18), baseRadius * 0.45, ringAngle, 0, Math.PI * 2);
-                    ctx.stroke();
-                }
-
-                ctx.lineWidth = 2;
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-                for (let offset = -2; offset <= 2; offset++) {
-                    ctx.beginPath();
-                    ctx.ellipse(0, 0, baseRadius * (1.55 + offset * 0.08), baseRadius * 0.4, -0.18, 0, Math.PI * 2);
-                    ctx.stroke();
-                }
-
-                ctx.restore();
-
-                for (let i = 0; i < 18; i++) {
-                    const angle = i * (Math.PI * 2 / 18) + (backgroundAnimationTime / 900) * (i % 2 === 0 ? 1 : -1);
-                    const x = gx + Math.cos(angle) * baseRadius * (0.55 + (i % 3) * 0.05);
-                    const y = gy + Math.sin(angle) * baseRadius * (0.55 + (i % 3) * 0.03);
-                    ctx.fillStyle = `rgba(255, 255, 255, ${0.05 + Math.sin(backgroundAnimationTime / 800 + i) * 0.02})`;
-                    ctx.beginPath();
-                    ctx.arc(x, y, 2.2, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-            } else if (backgroundVariant === 'galaxy') {
-                const gx = screenCenterX;
-                const gy = screenCenterY * 0.78;
-                const galaxyRadius = Math.min(canvas.width, canvas.height) * 0.58;
-
-                // Galaxy core glow with more color
-                const galaxyGlow = ctx.createRadialGradient(gx, gy, galaxyRadius * 0.05, gx, gy, galaxyRadius * 1.0);
-                galaxyGlow.addColorStop(0, 'rgba(255, 255, 220, 0.85)');
-                galaxyGlow.addColorStop(0.2, 'rgba(255, 180, 220, 0.45)');
-                galaxyGlow.addColorStop(0.45, 'rgba(180, 140, 255, 0.24)');
-                galaxyGlow.addColorStop(1, 'rgba(12, 8, 28, 0)');
-                ctx.fillStyle = galaxyGlow;
-                ctx.beginPath();
-                ctx.arc(gx, gy, galaxyRadius * 1.0, 0, Math.PI * 2);
-                ctx.fill();
-
-                // Galaxy arms
-                ctx.save();
-                ctx.translate(gx, gy);
-                ctx.rotate((backgroundAnimationTime / 12000) % (Math.PI * 2));
-
-                for (let arm = 0; arm < 3; arm++) {
-                    const armAngle = arm * (Math.PI * 2 / 3);
-                    const armPath = new Path2D();
-                    armPath.moveTo(0, 0);
-                    for (let t = 0; t <= 1.0; t += 0.06) {
-                        const radius = galaxyRadius * (0.18 + t * 0.52);
-                        const offset = Math.sin(t * Math.PI * 4) * galaxyRadius * 0.07;
-                        const x = Math.cos(armAngle) * radius - Math.sin(armAngle) * offset;
-                        const y = Math.sin(armAngle) * radius + Math.cos(armAngle) * offset * 0.28;
-                        if (t === 0) armPath.moveTo(x, y);
-                        else armPath.lineTo(x, y);
-                    }
-                    ctx.strokeStyle = `rgba(255, 190, 220, ${0.14 + 0.05 * Math.sin(backgroundAnimationTime / 1200 + arm)})`;
-                    ctx.lineWidth = 24;
-                    ctx.stroke(armPath);
-                }
-                ctx.restore();
-
-                // Galaxy inner glow ring
-                ctx.save();
-                ctx.translate(gx, gy);
-                ctx.rotate(-0.22);
-                const innerRing = ctx.createLinearGradient(-galaxyRadius * 0.75, 0, galaxyRadius * 0.75, 0);
-                innerRing.addColorStop(0, 'rgba(255, 140, 210, 0.10)');
-                innerRing.addColorStop(0.5, 'rgba(255, 255, 220, 0.22)');
-                innerRing.addColorStop(1, 'rgba(120, 90, 240, 0.08)');
-                ctx.strokeStyle = innerRing;
-                ctx.lineWidth = 40;
-                ctx.beginPath();
-                ctx.ellipse(0, 0, galaxyRadius * 0.85, galaxyRadius * 0.16, 0, 0, Math.PI * 2);
-                ctx.stroke();
-                ctx.restore();
-
-                // Bright galaxy center
-                const coreGlow = ctx.createRadialGradient(gx, gy, 0, gx, gy, galaxyRadius * 0.14);
-                coreGlow.addColorStop(0, 'rgba(255, 255, 240, 1)');
-                coreGlow.addColorStop(0.2, 'rgba(255, 215, 225, 0.9)');
-                coreGlow.addColorStop(0.5, 'rgba(240, 180, 255, 0.35)');
-                coreGlow.addColorStop(1, 'rgba(240, 180, 255, 0)');
-                ctx.fillStyle = coreGlow;
-                ctx.beginPath();
-                ctx.arc(gx, gy, galaxyRadius * 0.24, 0, Math.PI * 2);
-                ctx.fill();
-
-                // Add a few subtle planets in the galaxy
-                const galaxyPlanetsCount = 5;
-                for (let i = 0; i < galaxyPlanetsCount; i++) {
-                    const orbitRadius = galaxyRadius * (0.28 + i * 0.08);
-                    const angle = i * (Math.PI * 2 / galaxyPlanetsCount) + backgroundAnimationTime / 1800;
-                    const px = gx + Math.cos(angle) * orbitRadius;
-                    const py = gy + Math.sin(angle) * orbitRadius * 0.45;
-                    const planetRadius = 8 + i * 2;
-                    const planetColor = i % 2 === 0 ? '#f7d6ff' : '#b2e0ff';
-                    ctx.fillStyle = planetColor;
-                    ctx.beginPath();
-                    ctx.arc(px, py, planetRadius, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-                    ctx.lineWidth = 1.4;
-                    ctx.stroke();
-                }
-
-                // Add clustered star dust in the galaxy
-                for (let i = 0; i < 30; i++) {
-                    const spiral = i / 30;
-                    const angle = spiral * Math.PI * 5 + backgroundAnimationTime / 450;
-                    const radius = galaxyRadius * (0.18 + spiral * 0.42);
-                    const x = gx + Math.cos(angle) * radius * (0.9 + spiral * 0.12);
-                    const y = gy + Math.sin(angle) * radius * (0.34 + spiral * 0.08);
-                    const starSize = 0.9 + Math.random() * 1.4;
-                    const alpha = 0.22 + Math.random() * 0.28;
-                    ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-                    ctx.beginPath();
-                    ctx.arc(x, y, starSize, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-            } else if (backgroundVariant === 'blackhole') {
-                const gx = screenCenterX;
-                const gy = screenCenterY * 0.82;
-                const radius = Math.min(canvas.width, canvas.height) * 0.16;
-
-                // Outer black hole halo
-                const halo = ctx.createRadialGradient(gx, gy, radius * 0.25, gx, gy, radius * 2.8);
-                halo.addColorStop(0, 'rgba(255, 255, 200, 0.14)');
-                halo.addColorStop(0.4, 'rgba(210, 160, 255, 0.08)');
-                halo.addColorStop(1, 'rgba(10, 8, 18, 0)');
-                ctx.fillStyle = halo;
-                ctx.beginPath();
-                ctx.arc(gx, gy, radius * 2.8, 0, Math.PI * 2);
-                ctx.fill();
-
-                // Accretion disk
-                ctx.save();
-                ctx.translate(gx, gy);
-                ctx.rotate(backgroundAnimationTime / 1800);
-                for (let band = 0; band < 5; band++) {
-                    const bandRadius = radius * (1.1 + band * 0.18);
-                    const bandAlpha = 0.18 - band * 0.03;
-                    ctx.strokeStyle = `rgba(255, ${140 - band * 20}, ${0 + band * 5}, ${bandAlpha})`;
-                    ctx.lineWidth = 16 - band * 2;
-                    ctx.beginPath();
-                    ctx.ellipse(0, 0, bandRadius, bandRadius * 0.28, -0.25, 0, Math.PI * 2);
-                    ctx.stroke();
-                }
-                ctx.restore();
-
-                // Black hole core
-                const coreGradient = ctx.createRadialGradient(gx, gy, 0, gx, gy, radius);
-                coreGradient.addColorStop(0, 'rgba(20, 20, 30, 0.0)');
-                coreGradient.addColorStop(0.25, 'rgba(10, 10, 15, 0.35)');
-                coreGradient.addColorStop(0.6, 'rgba(3, 3, 5, 0.88)');
-                coreGradient.addColorStop(1, 'rgba(0, 0, 0, 1)');
-                ctx.fillStyle = coreGradient;
-                ctx.beginPath();
-                ctx.arc(gx, gy, radius, 0, Math.PI * 2);
-                ctx.fill();
-
-                // Light ring around the black hole
-                ctx.strokeStyle = 'rgba(240, 220, 255, 0.55)';
-                ctx.lineWidth = 5;
-                ctx.beginPath();
-                ctx.arc(gx, gy, radius * 0.98, 0, Math.PI * 2);
-                ctx.stroke();
-
-                // Warped lens stars around the black hole
-                for (let i = 0; i < 24; i++) {
-                    const angle = i * (Math.PI * 2 / 24) + backgroundAnimationTime / 700;
-                    const pRadius = radius * (1.6 + Math.sin(angle * 3) * 0.15);
-                    const x = gx + Math.cos(angle) * pRadius;
-                    const y = gy + Math.sin(angle) * pRadius * 0.35;
-                    ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
-                    ctx.beginPath();
-                    ctx.arc(x, y, 1.8, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-            }
-
-            // Soft nebula haze for depth
-            const hazeGradient = ctx.createRadialGradient(screenCenterX, screenCenterY, canvas.width * 0.18, screenCenterX, screenCenterY, canvas.width * 0.8);
-            hazeGradient.addColorStop(0, 'rgba(100, 110, 165, 0.06)');
-            hazeGradient.addColorStop(0.6, 'rgba(20, 10, 40, 0.12)');
-            hazeGradient.addColorStop(1, 'rgba(5, 3, 12, 0.45)');
-            ctx.fillStyle = hazeGradient;
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.restore();
-        }
-
-        // Helper function to fire basic projectiles
 
         // Helper function to fire basic projectiles
         function fireBasicProjectiles(player, baseAngle, isDuplicateProjectile = false) {
             // A volley (including the CLONAGEM copy) never exceeds 5 projectiles
-            const shotCount = Math.min(player.projectileCount, 5);
+            const shotCount = Math.min(player.projectileCount, MAX_PROJECTILES_PER_VOLLEY);
             if (!isDuplicateProjectile) {
                 if (player.ammo <= 0) {
                     return false;
@@ -528,10 +222,10 @@
 
             let finalDamage = player.damage;
             
-            let projectileRicochet_bulletsMaxTargets = 0;
-            if (player.ricochet_bulletsEnabled) {
+            let ricochetMaxTargets = 0;
+            if (player.ricochetBulletsEnabled) {
                 // Fixed ricochet_bullets targets for Ricochet Bullets (Legendary Ability)
-                projectileRicochet_bulletsMaxTargets = 3; // Initial hit + 2 extra targets
+                ricochetMaxTargets = 3; // Initial hit + 2 extra targets
             }
 
             // Determine once per firing whether this volley should be the venomous shot
@@ -570,8 +264,8 @@
                     venomVolleyToken: isVenomousThisVolley ? (player.venomShotCounter || 0) : null,
                     player: player,
                     enemiesHit: new Set(), // Changed to Set
-                    ricochet_bulletsEnabled: player.ricochet_bulletsEnabled,
-                    maxRicochet_bulletss: projectileRicochet_bulletsMaxTargets,
+                    ricochetBulletsEnabled: player.ricochetBulletsEnabled,
+                    maxRicochetTargets: ricochetMaxTargets,
                     targetsHitCount: 0,
                     lastHitEnemyId: null,
                     pierceCount: 0,
@@ -845,21 +539,8 @@
         function calculateSpecialAbilityDamage(player, abilityType) {
             const playerDamage = player.damage;
 
-            // Base fixed damage values for each special ability.
-            // The hierarchy from highest to lowest is: TIRO LETAL, EXPLOSÃO DE PLASMA,
-            // BUMERANGUE TÁTICO, EMPURRÃO, GRANADA VORTEX, ZAP.
-            const baseDamageByAbility = {
-                letal_shot: 35,
-                plasma_explosion: 20,
-                tactic_boomerang: 17,
-                gravitational_orb: 4,
-                laser_slash: 15,
-                push: 20,
-                tornado_grenade: 7,
-                zap: 13
-            };
-
-            const baseDamage = baseDamageByAbility[abilityType];
+            // Fixed damage per ability (see BALANCE.abilityDamage)
+            const baseDamage = BALANCE.abilityDamage[abilityType];
             return typeof baseDamage === 'number' ? baseDamage : playerDamage;
         }
 
@@ -1019,10 +700,6 @@
                             break;
                         case 'game-over':
                             document.getElementById('back-to-main-from-final-screen').click();
-                            break;
-                        case 'upgrade-selection-menu':
-                            hideUpgradeSelectionMenu();
-                            gamePaused = false;
                             break;
                         case 'accessibility-menu':
                             document.getElementById('back-from-accessibility').click();
@@ -1518,7 +1195,9 @@
         });
 
         // ===== Optional local persistence (opt-in, localStorage 'snsSettings') =====
-        const persistCheckbox = document.getElementById('persist-settings-checkbox');
+        // The same option is offered in the customization, music and accessibility menus
+        const persistCheckboxes = ['persist-settings-checkbox', 'persist-settings-checkbox-music', 'persist-settings-checkbox-accessibility']
+            .map((id) => document.getElementById(id));
 
         function collectSettings() {
             return {
@@ -1562,7 +1241,7 @@
             if (!data || typeof data !== 'object') return;
 
             persistSettingsEnabled = true;
-            persistCheckbox.checked = true;
+            syncPersistCheckboxes();
 
             if (typeof data.volume === 'number' && isFinite(data.volume)) {
                 const volume = Math.max(0, Math.min(1, data.volume));
@@ -1588,15 +1267,43 @@
             updateMusicButtonsState();
         }
 
-        persistCheckbox.addEventListener('change', () => {
-            persistSettingsEnabled = persistCheckbox.checked;
-            if (persistSettingsEnabled) {
+        function syncPersistCheckboxes() {
+            persistCheckboxes.forEach((box) => { box.checked = persistSettingsEnabled; });
+        }
+
+        function setPersistSettingsEnabled(enabled) {
+            persistSettingsEnabled = enabled;
+            syncPersistCheckboxes();
+            if (enabled) {
                 saveSettings();
             } else {
                 clearSavedSettings();
             }
+        }
+
+        persistCheckboxes.forEach((box) => {
+            box.addEventListener('change', () => setPersistSettingsEnabled(box.checked));
         });
 
+        // Pixel art version of a chosen image (null when the canvas cannot be exported)
+        function pixelPreviewURL(img, number) {
+            try {
+                img.pixelSprite = PixelArt.pixelateImage(img, number);
+                return PixelArt.spriteDataURL(img.pixelSprite);
+            } catch (error) {
+                debugLog('Pixel preview unavailable', error);
+                return null;
+            }
+        }
+
+        // Default previews are the built-in ship sprites
+        function initPlayerPreviews() {
+            [1, 2].forEach((number) => {
+                const preview = document.getElementById(`player${number}-preview`);
+                const url = PixelArt.spriteDataURL(PixelArt.playerSprite(number));
+                if (preview && url) preview.src = url;
+            });
+        }
 
         function loadPlayerImage(event, playerNum) {
             const file = event.target.files[0];
@@ -1607,7 +1314,7 @@
                     img.onload = () => {
                         if (playerNum === 'player1') {
                             player1Image = img;
-                            player1Preview.src = e.target.result;
+                            player1Preview.src = pixelPreviewURL(img, 1) || e.target.result;
                             // CYAN outline for Player 1 with image
                             player1Preview.classList.add('player1-border'); 
                             player1Preview.classList.remove('player2-border');
@@ -1615,7 +1322,7 @@
                             if (players[0]) players[0].image = player1Image;
                         } else if (playerNum === 'player2') {
                             player2Image = img;
-                            player2Preview.src = e.target.result;
+                            player2Preview.src = pixelPreviewURL(img, 2) || e.target.result;
                             // PURPLE outline for Player 2 with image
                             player2Preview.classList.add('player2-border'); 
                             player2Preview.classList.remove('player1-border');
@@ -1643,7 +1350,6 @@
                 const selectedPlayer = upgradingPlayer;
 
                 hideUpgradeSelectionMenu();
-                gamePaused = false;
 
                 try {
                     if (category === 'basic') {
@@ -1661,153 +1367,57 @@
             }
         });
 
-        function startGame() {
-            debugLog('startGame called.');
-            hideAllMenus();
-            showGameUI();
-
-            players = [];
-            players.push(new Player(
-                canvas.width / 2 - (singlePlayer ? 0 : 50),
-                canvas.height / 2,
-                // Player 1: CYAN BLUE, light blue outline
-                'rgba(0, 255, 255, 0.8)', 
-                controls.player1,
-                sanitizePlayerName(player1CustomName, 1),
-                player1Image
-            ));
-
-            if (!singlePlayer) {
-                players.push(new Player(
-                    canvas.width / 2 + 50,
-                    canvas.height / 2,
-                    // Player 2: PURPLE, deep pink outline
-                    'rgba(128, 0, 128, 0.8)', 
-                    controls.player2,
-                    sanitizePlayerName(player2CustomName, 2),
-                    player2Image
-                ));
+        // Equips a player with the pre-start choices (random when not chosen)
+        function applyStartingEquipment(player, abilityChoice, gadgetChoice) {
+            let abilityId = abilityChoice;
+            if (!abilityId || abilityId === 'random' || !player.specialAbilities[abilityId]) {
+                const commons = Object.keys(player.specialAbilities).filter(id => SPECIAL_ABILITIES.some(sa => sa.id === id));
+                abilityId = commons[Math.floor(Math.random() * commons.length)];
             }
+            if (player.specialAbilities[abilityId]) {
+                player.specialAbilities[abilityId].level = 5;
+                syncSpecialAbilityDerivedStats(player, abilityId);
+            }
+            player.activeGadget = gadgetChoice && gadgetChoice !== 'random' ? gadgetChoice : null;
+            if (!player.activeGadget) {
+                const randomGadget = COSMIC_GADGETS[Math.floor(Math.random() * COSMIC_GADGETS.length)];
+                player.activeGadget = randomGadget ? randomGadget.id : null;
+            }
+            if (player.activeGadget) {
+                player.gadgetLastUsed[player.activeGadget] = Date.now() - getGadgetCooldownMs(player.activeGadget);
+                player.gadgetCooldowns[player.activeGadget] = 0;
+            }
+            player.updateSpecialAbilityDamages();
+        }
 
-                // Apply pre-start equipment selection: set chosen special ability to level 5
+        function createMatchPlayers() {
+            const create = (x, color, playerControls, name, image) =>
+                new Player(x, canvas.height / 2, color, playerControls, name, image);
+            // Player 1: CYAN BLUE
+            const created = [create(canvas.width / 2 - (singlePlayer ? 0 : 50), 'rgba(0, 255, 255, 0.8)',
+                controls.player1, sanitizePlayerName(player1CustomName, 1), player1Image)];
+            if (!singlePlayer) {
+                // Player 2: PURPLE
+                created.push(create(canvas.width / 2 + 50, 'rgba(128, 0, 128, 0.8)',
+                    controls.player2, sanitizePlayerName(player2CustomName, 2), player2Image));
+            }
+            const equipment = [
+                [prestartEquipment.p1, prestartEquipment.p1Gadget],
+                [prestartEquipment.p2, prestartEquipment.p2Gadget]
+            ];
+            created.forEach((player, index) => {
                 try {
-                    if (players[0]) {
-                        const choice = prestartEquipment.p1;
-                        if (!choice || choice === 'random' || !players[0].specialAbilities[choice]) {
-                            // pick random common ability from player's available specials
-                            const commons = Object.keys(players[0].specialAbilities).filter(id => id && (SPECIAL_ABILITIES || []).some(sa => sa.id === id));
-                            const pick = commons[Math.floor(Math.random() * commons.length)];
-                            if (pick && players[0].specialAbilities[pick]) {
-                                players[0].specialAbilities[pick].level = 5;
-                                syncSpecialAbilityDerivedStats(players[0], pick);
-                            }
-                        } else {
-                            players[0].specialAbilities[choice].level = 5;
-                            syncSpecialAbilityDerivedStats(players[0], choice);
-                        }
-                        players[0].activeGadget = prestartEquipment.p1Gadget && prestartEquipment.p1Gadget !== 'random' ? prestartEquipment.p1Gadget : null;
-                        if (!players[0].activeGadget) {
-                            const randomGadget = COSMIC_GADGETS[Math.floor(Math.random() * COSMIC_GADGETS.length)];
-                            players[0].activeGadget = randomGadget ? randomGadget.id : null;
-                        }
-                        if (players[0].activeGadget) {
-                            const gadgetCooldown = getGadgetCooldownMs(players[0].activeGadget);
-                            players[0].gadgetLastUsed[players[0].activeGadget] = Date.now() - gadgetCooldown;
-                            players[0].gadgetCooldowns[players[0].activeGadget] = 0;
-                        }
-                        players[0].updateSpecialAbilityDamages();
-                    }
-                    if (!singlePlayer && players[1]) {
-                        const choice2 = prestartEquipment.p2;
-                        if (!choice2 || choice2 === 'random' || !players[1].specialAbilities[choice2]) {
-                            const commons = Object.keys(players[1].specialAbilities).filter(id => id && (SPECIAL_ABILITIES || []).some(sa => sa.id === id));
-                            const pick2 = commons[Math.floor(Math.random() * commons.length)];
-                            if (pick2 && players[1].specialAbilities[pick2]) {
-                                players[1].specialAbilities[pick2].level = 5;
-                                syncSpecialAbilityDerivedStats(players[1], pick2);
-                            }
-                        } else {
-                            players[1].specialAbilities[choice2].level = 5;
-                            syncSpecialAbilityDerivedStats(players[1], choice2);
-                        }
-                        players[1].activeGadget = prestartEquipment.p2Gadget && prestartEquipment.p2Gadget !== 'random' ? prestartEquipment.p2Gadget : null;
-                        if (!players[1].activeGadget) {
-                            const randomGadget = COSMIC_GADGETS[Math.floor(Math.random() * COSMIC_GADGETS.length)];
-                            players[1].activeGadget = randomGadget ? randomGadget.id : null;
-                        }
-                        if (players[1].activeGadget) {
-                            const gadgetCooldown = getGadgetCooldownMs(players[1].activeGadget);
-                            players[1].gadgetLastUsed[players[1].activeGadget] = Date.now() - gadgetCooldown;
-                            players[1].gadgetCooldowns[players[1].activeGadget] = 0;
-                        }
-                        players[1].updateSpecialAbilityDamages();
-                    }
+                    applyStartingEquipment(player, ...equipment[index]);
                 } catch (e) {
                     console.warn('Error applying prestart equipment:', e);
                 }
+            });
+            return created;
+        }
 
-            enemies = [];
-            projectiles = [];
-            particles = [];
-            expOrbs = [];
-            ammoDrops = [];
-            ammoDropTimer = 0;
-            specialEffects = [];
-            enemySpawnTimer = 0;
-            enemySpawnInterval = 700; // Wave 1 spawns every 0.7 seconds
-            currentEnemiesPerBatch = 1;
-            currentWaveEnemyCount = getWaveEnemyCount(1);
-            enemiesSpawnedThisWave = 0;
-            enemiesDefeatedThisWave = 0;
-            waveClearTimer = 0;
-            showWaveClearedText = false;
-            
-            gameTime = 0;
-            enemiesDefeated = 0;
-            enemiesDefeatedSinceLastPotion = 0;
-            gameRunning = true;
-            gamePaused = false; // Ensure game is not paused when starting
-            waveLevel = 1;
-            waveTimer = 0;
-            waveDuration = 35000; // Reset wave duration for new game to 35s
-            bossSpawned = false;
-            bossCount = 0; // NEW: Reset boss count for new game
-            finalBossDefeated = false; // Reset final boss flag
-
-            playDefaultMusic('game'); // Play game music when starting
-
-            updateUI();
-            document.getElementById('wave-level').textContent = waveLevel;
-
-            // Start the game timer interval
-            if (gameTimerIntervalId) {
-                clearInterval(gameTimerIntervalId);
-            }
-            gameTimerIntervalId = setInterval(() => {
-                if (!gamePaused) {
-                    gameTime += 1000; // Increment gameTime by 1 second (1000 ms)
-                    updateTimeUI();
-                }
-            }, 1000); // Update every 1 second
-
-            lastTime = Date.now();
-            // Initialize world and camera for the new game
-            worldWidth = canvas.width * 3;
-            worldHeight = canvas.height * 3;
-            // Position players roughly in the center of the world
-            cameraX = (players[0].x + (players[1]?.x || players[0].x)) / 2;
-            cameraY = (players[0].y + (players[1]?.y || players[0].y)) / 2;
-            updateCamera();
-            window.worldWidth = worldWidth;
-            window.worldHeight = worldHeight;
-
-            debugLog('startGame: players=', players.length, 'enemySpawnInterval=', enemySpawnInterval, 'world=', worldWidth, 'x', worldHeight);
-            if (enemies.length === 0 && waveLevel < 50) {
-                spawnEnemy();
-            }
-
-            // Initialize starfield and background variant
+        function initBackground() {
             backgroundAnimationTime = 0;
+            // Initialize starfield and background variant
             const variantRoll = Math.random();
             if (variantRoll < 0.34) {
                 backgroundVariant = 'planet';
@@ -1870,47 +1480,141 @@
                 });
             }
 
-            // No comets or asteroids are used in this refined background.
+        }
 
-            debugLog('Game started. gameRunning:', gameRunning, 'gamePaused:', gamePaused);
-            requestAnimationFrame(gameLoop);
+        // Match lifecycle. The match state lives in the variables above; this object is the
+        // only place that creates, resets, pauses and ends a match.
+        const Game = {
+            loopToken: 0,
+
+            // Clears everything that belongs to a single match (settings and equipment are kept)
+            resetMatchState() {
+                players = [];
+                enemies = [];
+                projectiles = [];
+                particles = [];
+                ammoDrops = [];
+                specialEffects = [];
+                floatingDamagePopups = [];
+                BossAbilities.reset();
+                ammoDropTimer = 0;
+                enemySpawnTimer = 0;
+                const band = getSpawnBandForWave(1);
+                enemySpawnInterval = band.interval;
+                currentEnemiesPerBatch = band.batch;
+                currentWaveEnemyCount = getWaveEnemyCount(1);
+                enemiesSpawnedThisWave = 0;
+                enemiesDefeatedThisWave = 0;
+                waveClearTimer = 0;
+                showWaveClearedText = false;
+                gameTime = 0;
+                enemiesDefeated = 0;
+                waveLevel = 1;
+                bossCount = 0;
+                finalBossDefeated = false;
+                upgradingPlayer = null;
+                upgradeSelectionMenuVisible = false;
+                lastDifficultyText = '';
+                tacticalBoomerangAnimationState = 0;
+                backgroundAnimationTime = 0;
+                [controls.player1, controls.player2].forEach((state) => {
+                    Object.keys(state).forEach((key) => { state[key] = false; });
+                });
+            },
+
+            start(isSinglePlayer = singlePlayer) {
+                debugLog('Game.start called.');
+                singlePlayer = isSinglePlayer;
+                hideAllMenus();
+                showGameUI();
+                this.resetMatchState();
+                players = createMatchPlayers();
+                gameRunning = true;
+                gamePaused = false;
+
+                playDefaultMusic('game');
+                updateUI();
+                document.getElementById('wave-level').textContent = waveLevel;
+                this.startTimer();
+
+                lastTime = Date.now();
+                // Initialize world and camera for the new game
+                worldWidth = canvas.width * 3;
+                worldHeight = canvas.height * 3;
+                cameraX = (players[0].x + (players[1]?.x || players[0].x)) / 2;
+                cameraY = (players[0].y + (players[1]?.y || players[0].y)) / 2;
+                updateCamera();
+                window.worldWidth = worldWidth;
+                window.worldHeight = worldHeight;
+
+                spawnEnemy();
+                initBackground();
+
+                // A new token makes any loop left over from a previous match stop
+                const token = ++this.loopToken;
+                requestAnimationFrame(() => gameLoop(token));
+            },
+
+            pause() {
+                gamePaused = true;
+                pauseAllPlayersGadgetTimers();
+            },
+
+            resume() {
+                gamePaused = false;
+                resumeAllPlayersGadgetTimers();
+            },
+
+            end(type) {
+                debugLog('Game.end called with type:', type);
+                for (const player of players) {
+                    if (player) resetSpeedyTriggerBonuses(player);
+                }
+                gameRunning = false;
+                this.stopTimer();
+                displayFinalStats(type);
+            },
+
+            returnToMenu() {
+                debugLog('Game.returnToMenu called.');
+                gameRunning = false;
+                this.stopTimer();
+                this.resetMatchState();
+                stopAllMusic();
+                document.getElementById('game-time').textContent = '00:00';
+                document.getElementById('enemies-defeated').textContent = '0';
+                document.getElementById('wave-level').textContent = '1';
+            },
+
+            startTimer() {
+                this.stopTimer();
+                gameTimerIntervalId = setInterval(() => {
+                    if (!gamePaused) {
+                        gameTime += 1000;
+                        updateTimeUI();
+                    }
+                }, 1000);
+            },
+
+            stopTimer() {
+                if (gameTimerIntervalId) {
+                    clearInterval(gameTimerIntervalId);
+                    gameTimerIntervalId = null;
+                }
+            }
+        };
+
+        function startGame() {
+            Game.start();
         }
 
         function resetGame() {
-            debugLog('resetGame called.');
-            gameRunning = false;
-            if (gameTimerIntervalId) {
-                clearInterval(gameTimerIntervalId); // Clear the timer when resetting
-                gameTimerIntervalId = null;
-            }
-            players = [];
-            enemies = [];
-            projectiles = [];
-            particles = [];
-            expOrbs = [];
-            specialEffects = [];
-            currentEnemiesPerBatch = 1;
-            currentWaveEnemyCount = 0;
-            enemiesSpawnedThisWave = 0;
-            enemiesDefeatedThisWave = 0;
-            waveClearTimer = 0;
-            showWaveClearedText = false;
-            bossCount = 0; // Reset boss count
-            finalBossDefeated = false; // Reset final boss flag
-
-            // Stop any custom music and ensure default music for menu plays next
-            stopAllMusic();
-            
-            // Reset UI for time if not already handled
-            document.getElementById('game-time').textContent = '00:00';
-            document.getElementById('enemies-defeated').textContent = '0';
-            document.getElementById('wave-level').textContent = '1';
-            debugLog('Game reset. gameRunning:', gameRunning, 'gamePaused:', gamePaused);
+            Game.returnToMenu();
         }
 
-        function gameLoop() {
+        function gameLoop(token) {
             // debugLog('Game loop running. gameRunning:', gameRunning, 'gamePaused:', gamePaused); // Too much spam, enable if needed
-            if (!gameRunning) {
+            if (!gameRunning || token !== Game.loopToken) {
                 debugLog('Game not running, stopping loop.');
                 return;
             }
@@ -1934,7 +1638,7 @@
                 console.error('Game draw error:', error);
             }
 
-            requestAnimationFrame(gameLoop);
+            requestAnimationFrame(() => gameLoop(token));
         }
 
         function update(deltaTime) {
@@ -1960,7 +1664,7 @@
             if (waveLevel < 50 && enemiesSpawnedThisWave === currentWaveEnemyCount && enemies.length === 0) {
                 showWaveClearedText = true;
                 waveClearTimer += deltaTime;
-                if (waveClearTimer >= 1400) {
+                if (waveClearTimer >= BALANCE.waves.clearDelayMs) {
                     nextWave();
                 }
             } else {
@@ -1989,6 +1693,7 @@
                 }
 
                 for (const player of players) {
+                    if (player.isDowned) continue;
                     const dx = player.x - drop.x;
                     const dy = player.y - drop.y;
                     const distance = Math.sqrt(dx * dx + dy * dy);
@@ -2009,6 +1714,7 @@
             for (const player of players) {
                 player.update(deltaTime);
             }
+            updateCoopRevive(deltaTime);
 
             // Update camera after player positions change
             updateCamera();
@@ -2029,9 +1735,9 @@
                     }
                 }
 
-                // Remove projectiles that go far outside the current viewport, EXCEPT tactic_boomerangs, tornado_grenade_launcher and zap after its first hit
+                // Remove projectiles that go far outside the current viewport, EXCEPT tactical_boomerangs, tornado_grenade_launcher and zap after its first hit
                 const MARGIN = 200; // allow some offscreen persistence
-                if (projectile.type !== 'tactic_boomerang' && projectile.type !== 'tornado_grenade_launcher' && !(projectile.type === 'zap' && projectile.targetsHitCount > 0)) {
+                if (projectile.type !== 'tactical_boomerang' && projectile.type !== 'tornado_grenade_launcher' && !(projectile.type === 'zap' && projectile.targetsHitCount > 0)) {
                     if (projectile.x < window.viewLeft - MARGIN ||
                         projectile.x > window.viewRight + MARGIN ||
                         projectile.y < window.viewTop - MARGIN ||
@@ -2042,7 +1748,7 @@
 
                 // Handle specific projectile types
                 const projectileTemporalMultiplier = getProjectileTemporalSpeedMultiplier(projectile.type);
-                if (projectile.type === 'tactic_boomerang') {
+                if (projectile.type === 'tactical_boomerang') {
                     // Boomerang logic (doesn't return on hit, only on max distance)
                     if (!projectile.returning) {
                         const adjustedSpeed = projectile.speed * projectileTemporalMultiplier;
@@ -2053,7 +1759,7 @@
                             projectile.returning = true;
                             projectile.returnTargetX = projectile.player.x;
                             projectile.returnTargetY = projectile.player.y;
-                            // Reset enemiesHit when tactic_boomerang starts returning so it can hit them again
+                            // Reset enemiesHit when tactical_boomerang starts returning so it can hit them again
                             projectile.enemiesHit = new Set(); // Use Set for efficient clear
                         }
                     } else {
@@ -2066,19 +1772,19 @@
 
                         if (distance(projectile.x, projectile.y, projectile.player.x, projectile.player.y) < projectile.radius * 2) {
                             removedThisFrame = true; // Boomerang disappears when it reaches the player
-                            if (projectile.player && projectile.player.specialAbilities && projectile.player.specialAbilities.tactic_boomerang) {
+                            if (projectile.player && projectile.player.specialAbilities && projectile.player.specialAbilities.tactical_boomerang) {
                                 const playerBoomerangsRemaining = projectiles.some(other =>
                                     other !== projectile &&
-                                    other.type === 'tactic_boomerang' &&
+                                    other.type === 'tactical_boomerang' &&
                                     other.player === projectile.player
                                 );
                                 if (!playerBoomerangsRemaining) {
-                                    projectile.player.specialAbilities.tactic_boomerang.lastReturnTime = now;
+                                    projectile.player.specialAbilities.tactical_boomerang.lastReturnTime = now;
                                 }
                             }
                         }
                     }
-                    projectile.rotation = (projectile.rotation + tactic_BOOMERANG_ROTATION_SPEED) % (Math.PI * 2); // Keep rotating
+                    projectile.rotation = (projectile.rotation + TACTICAL_BOOMERANG_ROTATION_SPEED) % (Math.PI * 2); // Keep rotating
                 } else if (projectile.type === 'tornado_grenade_launcher') {
                     // Move the launcher projectile
                     const moveStep = projectile.speed * (deltaTime / 16.6667) * projectileTemporalMultiplier; // Adjust speed by deltaTime and temporal effect
@@ -2285,6 +1991,7 @@
                         removedThisFrame = true;
                     }
                 } else {
+                    if (projectile.accel) projectile.speed = Math.min(projectile.maxSpeed, projectile.speed + (projectile.accel * deltaTime * projectileTemporalMultiplier) / 16.67);
                     const defaultAdjustedSpeed = projectile.speed * projectileTemporalMultiplier;
                     projectile.x += Math.cos(projectile.angle) * defaultAdjustedSpeed;
                     projectile.y += Math.sin(projectile.angle) * defaultAdjustedSpeed;
@@ -2384,6 +2091,7 @@
 
                                 if (distanceToPlayer < projectile.radius + player.radius) {
                                     player.takeDamage(projectile.damage);
+                                    if (projectile.onHitPlayer) BossAbilities.onProjectileHitPlayer(projectile, player);
                                     updateUI();
                                     removedThisFrame = true;
                                     break;
@@ -2497,20 +2205,20 @@
                                         removedThisFrame = true; // No more targets for ricochet, or max ricochetes reached
                                     }
                                 }
-                            } else if (projectile.type === 'letal_shot') {
+                            } else if (projectile.type === 'lethal_shot') {
                                 if (projectile.player && projectile.player.health > 0) {
-                                    const letalHealAmount = 1 + Math.max(0, (projectile.player.specialAbilities?.letal_shot?.level || 1) - 1);
-                                    projectile.player.health = Math.min(projectile.player.maxHealth, projectile.player.health + letalHealAmount);
+                                    const lethalHealAmount = 1 + Math.max(0, (projectile.player.specialAbilities?.lethal_shot?.level || 1) - 1);
+                                    projectile.player.health = Math.min(projectile.player.maxHealth, projectile.player.health + lethalHealAmount);
                                 }
                                 // These types are NOT removed on hit; they continue to pierce/return.
-                                // If the enemy died, the letal_shot projectile still continues
+                                // If the enemy died, the lethal_shot projectile still continues
                                 if (enemyDied) {
                                     // No additional 'removedThisFrame = true' here for these types
                                     // if an enemy dies, they just keep going.
                                 } else {
-                                    // If not dead and still letal_shot, do nothing to removedThisFrame
+                                    // If not dead and still lethal_shot, do nothing to removedThisFrame
                                 }
-                            } else if (projectile.type === 'tactic_boomerang') {
+                            } else if (projectile.type === 'tactical_boomerang') {
                                 // TACTICAL BOOMERANG - Level 10: Pushes hit Enemies
                                 if (projectile.pushOnHit) {
                                     // Do not push bosses
@@ -2525,7 +2233,7 @@
                                 // TACTICAL BOOMERANG (Max.Lvl): Each hit enemy generates an explosion (does not ignite the ground, only causes damage in a medium area).
                                 if (projectile.explodeOnHit) {
                                     const explosionRadius = 40; // Medium area damage
-                                    const explosionDamage = calculateSpecialAbilityDamage(projectile.player, 'tactic_boomerang') * 0.5; // Half of boomerang's damage for explosion
+                                    const explosionDamage = calculateSpecialAbilityDamage(projectile.player, 'tactical_boomerang') * 0.5; // Half of boomerang's damage for explosion
 
                                     // Add immediate explosion visual effect
                                     specialEffects.push({
@@ -2558,7 +2266,7 @@
                                 // Tornado Grenade launcher projectile does NOT disappear on hitting enemies.
                                 // It continues until it reaches its target location, then spawns the tornado.
                                 // No 'removedThisFrame = true;' here for this type on enemy hit.
-                            } else if (projectile.isBasicProjectile && projectile.ricochet_bulletsEnabled) {
+                            } else if (projectile.isBasicProjectile && projectile.ricochetBulletsEnabled) {
                                 // Ricochet Bullets Logic
                                 projectile.targetsHitCount++;
                                 projectile.lastHitEnemyId = enemy.id;
@@ -2576,7 +2284,7 @@
                                     }
                                 }
 
-                                if (projectile.targetsHitCount < projectile.maxRicochet_bulletss && nextTarget) {
+                                if (projectile.targetsHitCount < projectile.maxRicochetTargets && nextTarget) {
                                     // Ricochet to the next target
                                     projectile.angle = Math.atan2(nextTarget.y - projectile.y, nextTarget.x - projectile.x);
                                     // The projectile is NOT removed this frame, it continues to the next target
@@ -2597,7 +2305,7 @@
 
                             // Powerful Shots - Push Enemies and cause small Area Damage (applies to first hit of projectile)
                             // BOMB SHOTS: This LEGENDARY ABILITY should ONLY affect BASIC PROJECTILES, it cannot affect SPECIAL ABILITIES.
-                            if (projectile.isBasicProjectile && projectile.player && projectile.player.bomb_shotsEnabled) {
+                            if (projectile.isBasicProjectile && projectile.player && projectile.player.bombShotsEnabled) {
                                 // Original push logic
                                 // Do not push bosses with bomb/powerful shots
                                 if (!enemy.isBoss) {
@@ -2656,12 +2364,10 @@
             const MAX_PARTICLES = 800;
             // Enemy limit removed to allow unlimited enemy spawning
             const MAX_SPECIAL_EFFECTS = 120;
-            const MAX_EXPORBS = 80;
 
             if (projectiles.length > MAX_PROJECTILES) projectiles.length = MAX_PROJECTILES;
             if (particles.length > MAX_PARTICLES) particles.length = MAX_PARTICLES;
             if (specialEffects.length > MAX_SPECIAL_EFFECTS) specialEffects.length = MAX_SPECIAL_EFFECTS;
-            if (expOrbs.length > MAX_EXPORBS) expOrbs.length = MAX_EXPORBS;
             for (let i = enemies.length - 1; i >= 0; i--) {
                 const enemy = enemies[i];
                 // Store original positions for collision detection after push
@@ -2683,7 +2389,9 @@
                         const dy = player.y - enemy.y;
                         const distance = Math.sqrt(dx * dx + dy * dy);
 
-                        if (distance < player.radius + enemy.radius) {
+                        const harmless = enemy.damage <= 0 || enemy.isStatic || (enemy.bossAI && enemy.bossAI.noContact);
+                        if (!harmless && distance < player.radius + enemy.radius) {
+                            enemy.triggerContactAnim(player);
                             player.takeDamage(Math.floor(enemy.damage)); // Ensure damage applied to player is integer
                             updateUI();
                         }
@@ -2691,47 +2399,11 @@
                 }
             }
 
-            for (let i = expOrbs.length - 1; i >= 0; i--) {
-                const orb = expOrbs[i];
+            // Boss special abilities, summons and ground hazards
+            BossAbilities.update(deltaTime);
 
-                let closestPlayer = null;
-                let minDist = Infinity;
-
-                for (const player of players) {
-                    if (player.health > 0) {
-                        const dx = player.x - orb.x;
-                        const dy = player.y - orb.y; // Corrected to dx and dy for proper distance calculation
-                        const dist = Math.sqrt(dx * dx + dy * dy);
-
-                        if (dist < minDist) {
-                            minDist = dist;
-                            closestPlayer = player;
-                        }
-                    }
-                }
-
-                if (closestPlayer) {
-                    const angle = Math.atan2(closestPlayer.y - orb.y, closestPlayer.x - orb.x);
-                    orb.x += Math.cos(angle) * 5;
-                    orb.y += Math.sin(angle) * 5;
-
-                    const dx = closestPlayer.x - orb.x;
-                    const dy = closestPlayer.y - orb.y;
-                    const distance = Math.sqrt(dx * dx + dy * dy);
-
-                    if (distance < closestPlayer.radius + orb.radius) {
-                        if (orb.type === 'exp') {
-                            closestPlayer.gainExp(orb.value);
-                        } else if (orb.type === 'healthPotion') {
-                            closestPlayer.health = Math.min(closestPlayer.maxHealth, closestPlayer.health + orb.value);
-                        }
-                        expOrbs.splice(i, 1);
-                        updateUI();
-                    }
-                }
-            }
-            // Update tactic_boomerang animation state outside of individual projectile update loop
-            tactic_boomerangAnimationState = (tactic_boomerangAnimationState + tactic_BOOMERANG_ROTATION_SPEED) % (Math.PI * 2);
+            // Update tactical_boomerang animation state outside of individual projectile update loop
+            tacticalBoomerangAnimationState = (tacticalBoomerangAnimationState + TACTICAL_BOOMERANG_ROTATION_SPEED) % (Math.PI * 2);
 
             for (let i = specialEffects.length - 1; i >= 0; i--) {
                 const effect = specialEffects[i];
@@ -3379,34 +3051,26 @@
             enemiesDefeatedThisWave = 0;
             currentEnemiesPerBatch = 1;
 
-            if (waveLevel === 50) {
+            if (waveLevel === BALANCE.waves.finalWave) {
                 debugLog("Onda 50 alcançada! Preparando-se para O SENHOR DO CAOS.");
                 currentWaveEnemyCount = 0;
                 enemySpawnInterval = Infinity;
                 enemies = [];
                 projectiles = [];
-                expOrbs = [];
                 specialEffects = [];
+                BossAbilities.reset();
                 document.getElementById('wave-level').textContent = "CHEFE FINAL";
-                spawnEnemy(true, 'chaosLord');
-                bossSpawned = true;
+                spawnEnemy(true);
                 updateDifficultyIndicator();
                 return;
             }
 
             currentWaveEnemyCount = getWaveEnemyCount(waveLevel);
-            if (waveLevel >= 5) {
-                enemySpawnInterval = 500; // Waves 5+ spawn faster and in small bursts
-                currentEnemiesPerBatch = 4;
-            } else if (waveLevel >= 2) {
-                enemySpawnInterval = 600; // Waves 2-4 spawn slightly faster than wave 1
-                currentEnemiesPerBatch = 2;
-            } else {
-                enemySpawnInterval = 700; // Wave 1 starts more slowly
-                currentEnemiesPerBatch = 1;
-            }
+            const spawnBand = getSpawnBandForWave(waveLevel);
+            enemySpawnInterval = spawnBand.interval;
+            currentEnemiesPerBatch = spawnBand.batch;
 
-            if (waveLevel % 5 === 0) {
+            if (waveLevel % BALANCE.waves.bossEvery === 0) {
                 bossCount++;
                 spawnEnemy(true);
             }
@@ -3417,11 +3081,11 @@
 
         function getWaveEnemyCount(level) {
             const isTwoPlayer = !singlePlayer;
-            const baseCount = isTwoPlayer ? 17 : 12;
-            return Math.ceil(baseCount * Math.pow(1.1, level - 1));
+            const baseCount = isTwoPlayer ? BALANCE.waves.baseCountCoop : BALANCE.waves.baseCountSolo;
+            return Math.ceil(baseCount * Math.pow(BALANCE.waves.countGrowth, level - 1));
         }
 
-        function spawnEnemy(isBoss = false, forcedTheme = null) {
+        function spawnEnemy(isBoss = false) {
             // Spawn enemies around players (or single player) but NEVER inside the current visible viewport
             let anchorX, anchorY;
             if (players.length === 0) {
@@ -3443,10 +3107,8 @@
             const maxDist = minDist + 320; // don't spawn too far
             const minSpawnSeparation = 120 + Math.min(35, waveLevel * 1.2);
 
-            let chosenAngle = 0;
             for (let attempt = 0; attempt < maxAttempts; attempt++) {
                 const angle = Math.random() * Math.PI * 2;
-                chosenAngle = angle;
                 const radius = minDist + Math.random() * (maxDist - minDist);
                 x = anchorX + Math.cos(angle) * radius;
                 y = anchorY + Math.sin(angle) * radius;
@@ -3478,31 +3140,19 @@
             let subtype = 'normal';
             if (!isBoss) {
                 const roll = Math.random();
-                if (roll < 0.50) {
+                const mix = BALANCE.enemies.spawnMix;
+                if (roll < mix.comum) {
                     subtype = 'normal';
-                } else if (roll < 0.75) {
+                } else if (roll < mix.comum + mix.tanque) {
                     subtype = 'tank';
                 } else {
                     subtype = 'fragil';
                 }
             }
 
-            // Compute a tangential velocity so the enemy orbits briefly around the anchor before homing
-            let initialVel = { vx: 0, vy: 0 };
-            let spawnOrbitDuration = 0;
-            if (!isBoss) {
-                // Tangential (perpendicular) direction to vector from anchor to spawn
-                const orbitSpeedBase = 1.0 + Math.random() * 1.2; // base tangential speed
-                const waveSpeedFactor = 1 + Math.min(0.35, waveLevel * 0.01);
-                const orbitSpeed = orbitSpeedBase * waveSpeedFactor * (GAME_SCALE_FACTOR * 0.6);
-                initialVel.vx = -Math.sin(chosenAngle) * orbitSpeed;
-                initialVel.vy = Math.cos(chosenAngle) * orbitSpeed;
-                spawnOrbitDuration = 700 + Math.floor(Math.random() * 900); // 700-1600 ms
-            }
-
             // Return true if enemy was successfully added to the array
-            enemies.push(new Enemy(x, y, isBoss, subtype, forcedTheme, initialVel, spawnOrbitDuration));
-            debugLog(`Spawned enemy: ${isBoss ? 'Boss' : 'Normal'} (Subtype: ${subtype}, Theme: ${forcedTheme || 'N/A'}) at (${x.toFixed(0)}, ${y.toFixed(0)})`);
+            enemies.push(new Enemy(x, y, isBoss, subtype));
+            debugLog(`Spawned enemy: ${isBoss ? 'Boss' : 'Normal'} (Subtype: ${subtype}) at (${x.toFixed(0)}, ${y.toFixed(0)})`);
             return true;
         }
 
@@ -3569,6 +3219,11 @@
         }
 
         function handleEnemyDefeat(enemy, playerWhoKilled) {
+            // Boss summons give no EXP, kills or wave progress
+            if (enemy.isSummon) {
+                BossAbilities.onSummonDefeated(enemy);
+                return;
+            }
             enemiesDefeated++;
             playerWhoKilled.kills++;
 
@@ -3591,15 +3246,16 @@
             }
 
             if (enemy.isBoss) {
+                BossAbilities.onBossDefeated(enemy);
                 // Reduction of 65% in boss death plasma explosion radius
-                const plasma_explosionRadius = (enemy.radius * 3 * 0.35); // 65% reduction
-                const plasma_explosionDamage = 100;
+                const bossDeathExplosionRadius = (enemy.radius * 3 * 0.35); // 65% reduction
+                const bossDeathExplosionDamage = BALANCE.boss.deathExplosionDamage;
 
                 specialEffects.push({
                     type: 'bossDeathDamage',
                     x: enemy.x,
                     y: enemy.y,
-                    radius: plasma_explosionRadius,
+                    radius: bossDeathExplosionRadius,
                     timer: 0,
                     duration: 800,
                 });
@@ -3611,8 +3267,8 @@
                         const dy = enemy.y - targetEnemy.y; // Corrected to dx and dy for proper distance calculation
                         const distanceToTarget = Math.sqrt(dx * dx + dy * dy);
 
-                        if (distanceToTarget < plasma_explosionRadius + targetEnemy.radius) {
-                            const targetEnemyDied = targetEnemy.takeDamage(Math.floor(plasma_explosionDamage)); // Ensure damage is integer
+                        if (distanceToTarget < bossDeathExplosionRadius + targetEnemy.radius) {
+                            const targetEnemyDied = targetEnemy.takeDamage(Math.floor(bossDeathExplosionDamage)); // Ensure damage is integer
                             if (targetEnemyDied) {
                                 targetEnemy.isDead = true;
                                 handleEnemyDefeat(targetEnemy, playerWhoKilled);
@@ -3632,8 +3288,11 @@
                 updateUI();
             }
 
-            if (playerWhoKilled && playerWhoKilled.health > 0 && playerWhoKilled.kills === 35) {
-                playerWhoKilled.health = Math.min(playerWhoKilled.maxHealth, playerWhoKilled.health + 15);
+            if (playerWhoKilled && playerWhoKilled.isDowned && playerWhoKilled.kills === BALANCE.killHeal.kills) {
+                playerWhoKilled.pendingKillHeal = true;
+            }
+            if (playerWhoKilled && playerWhoKilled.health > 0 && playerWhoKilled.kills === BALANCE.killHeal.kills) {
+                playerWhoKilled.health = Math.min(playerWhoKilled.maxHealth, playerWhoKilled.health + BALANCE.killHeal.amount);
                 updateUI();
             }
 
@@ -3671,945 +3330,9 @@
             }
         }
 
-        function draw() {
-            // debugLog('Draw called.'); // Uncomment this if canvas drawing issues persist.
-            ctx.setTransform(1, 0, 0, 1, 0, 0); // Reset any previous transform before drawing
-            ctx.globalCompositeOperation = 'source-over';
-            ctx.globalAlpha = 1;
-            ctx.imageSmoothingEnabled = false;
-            drawGalaxyBackground();
-
-            // Prepare world-to-screen transform based on camera
-            ctx.save();
-            ctx.translate(Math.floor(canvas.width / 2 - cameraX), Math.floor(canvas.height / 2 - cameraY));
-
-            // Removed meteor boundary chain to keep the world focused on galaxy and planets.
-
-            for (const effect of specialEffects) {
-                if (effect.type === 'push') {
-                    const progress = Math.min(1, effect.distanceTraveled / Math.max(1, effect.maxDistance));
-                    const alpha = 0.88 * (1 - progress);
-                    const pulse = 1 + Math.sin(effect.timer / 140) * 0.06;
-                    const stretch = 1 + Math.sin(effect.timer / 180) * 0.035;
-                    const displayLength = effect.barrierLength * stretch;
-                    const barrierHalf = displayLength / 2;
-                    const thickness = effect.barrierHalfThickness;
-                    const displayThickness = thickness * pulse;
-
-                    ctx.save();
-                    ctx.translate(effect.x, effect.y);
-                    ctx.rotate(effect.direction);
-
-                    ctx.shadowBlur = 18;
-                    ctx.shadowColor = `rgba(180, 90, 255, ${alpha * 0.55})`;
-
-                    ctx.fillStyle = `rgba(135, 50, 220, ${alpha * 0.46})`;
-                    ctx.fillRect(-barrierHalf, -displayThickness, displayLength, displayThickness * 2);
-
-                    ctx.strokeStyle = `rgba(215, 130, 255, ${alpha})`;
-                    ctx.lineWidth = Math.max(4, displayThickness * 0.55);
-                    ctx.strokeRect(-barrierHalf, -displayThickness, displayLength, displayThickness * 2);
-
-                    ctx.fillStyle = `rgba(235, 180, 255, ${alpha * 0.24})`;
-                    ctx.fillRect(-barrierHalf, -displayThickness * 0.35, displayLength, displayThickness * 0.7);
-
-                    ctx.restore();
-                } else if (effect.type === 'gadget_impulse') {
-                    const progress = Math.min(1, effect.timer / effect.duration);
-                    const alpha = 0.9 * (1 - progress);
-                    const shieldRadius = effect.player ? effect.player.radius * 3.2 : effect.radius;
-                    const pulse = 1 + Math.sin(effect.timer / 160) * 0.08;
-
-                    ctx.save();
-                    if (effect.player) {
-                        ctx.translate(effect.player.x, effect.player.y);
-                    } else {
-                        ctx.translate(effect.x, effect.y);
-                    }
-
-                    ctx.shadowBlur = 20;
-                    ctx.shadowColor = `rgba(100, 190, 255, ${alpha * 0.72})`;
-                    ctx.strokeStyle = `rgba(130, 230, 255, ${alpha})`;
-                    ctx.lineWidth = 6;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, shieldRadius * pulse, 0, Math.PI * 2);
-                    ctx.stroke();
-
-                    ctx.fillStyle = `rgba(80, 180, 255, ${alpha * 0.16})`;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, shieldRadius * 0.88 * pulse, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    for (let i = 0; i < 12; i++) {
-                        const angle = i * (Math.PI * 2 / 12) + effect.timer / 220;
-                        const x = Math.cos(angle) * shieldRadius * 0.92 * pulse;
-                        const y = Math.sin(angle) * shieldRadius * 0.92 * pulse;
-                        ctx.fillStyle = `rgba(170, 235, 255, ${alpha * 0.65})`;
-                        ctx.beginPath();
-                        ctx.arc(x, y, 3 + Math.cos(effect.timer / 110 + i) * 1.2, 0, Math.PI * 2);
-                        ctx.fill();
-                    }
-
-                    ctx.restore();
-                } else if (effect.type === 'gadget_repair') {
-                    const progress = Math.min(1, effect.timer / effect.duration);
-                    const alpha = 0.75 * (1 - progress);
-                    const ringRadius = (effect.radius || 100) * (0.94 + Math.sin(effect.timer / 180) * 0.04);
-
-                    ctx.save();
-                    if (effect.player) {
-                        ctx.translate(effect.player.x, effect.player.y);
-                    } else {
-                        ctx.translate(effect.x, effect.y);
-                    }
-
-                    ctx.strokeStyle = `rgba(120, 255, 160, ${alpha})`;
-                    ctx.lineWidth = 5;
-                    ctx.setLineDash([10, 8]);
-                    ctx.beginPath();
-                    ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
-                    ctx.stroke();
-                    ctx.setLineDash([]);
-
-                    ctx.fillStyle = `rgba(120, 255, 160, ${alpha * 0.14})`;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, ringRadius * 0.6, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    ctx.shadowBlur = 18;
-                    ctx.shadowColor = `rgba(135, 255, 180, ${alpha * 0.65})`;
-                    ctx.fillStyle = `rgba(135, 255, 180, ${alpha * 0.1})`;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, ringRadius * 1.05, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.shadowBlur = 0;
-                    ctx.restore();
-                } else if (effect.type === 'asteroid_belt') {
-                    const progress = Math.min(1, effect.timer / effect.duration);
-                    const alpha = 0.82 * (1 - progress);
-                    const radius = effect.radius || 160;
-                    const orbitPulse = 1 + Math.sin(effect.timer / 150) * 0.065;
-
-                    ctx.save();
-                    if (effect.player) {
-                        ctx.translate(effect.player.x, effect.player.y);
-                    } else {
-                        ctx.translate(effect.x, effect.y);
-                    }
-
-                    ctx.strokeStyle = `rgba(225, 205, 145, ${alpha * 0.9})`;
-                    ctx.lineWidth = 4;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, radius * 0.92 * orbitPulse, 0, Math.PI * 2);
-                    ctx.stroke();
-
-                    ctx.fillStyle = `rgba(255, 245, 210, ${alpha * 0.16})`;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, radius * 0.42, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    for (let i = 0; i < 7; i++) {
-                        const angle = i * (Math.PI * 2 / 7) + effect.timer / 190;
-                        const orbitR = radius * 0.9 * orbitPulse;
-                        const x = Math.cos(angle) * orbitR;
-                        const y = Math.sin(angle) * orbitR;
-                        const size = 7 + Math.sin(effect.timer / 90 + i) * 1.8;
-                        ctx.fillStyle = `rgba(190, 175, 130, ${alpha})`;
-                        ctx.beginPath();
-                        ctx.arc(x, y, size, 0, Math.PI * 2);
-                        ctx.fill();
-                    }
-                    ctx.restore();
-                } else if (effect.type === 'plasma_explosion') {
-                    const progress = effect.timer / effect.duration;
-                    const alpha = 0.9 * (1 - progress); // Increased alpha for more solid fire
-                    const currentRadius = effect.radius * (1 + progress * 1.5); // Expand faster and further
-
-                    ctx.save();
-                    ctx.translate(effect.x, effect.y);
-                    ctx.rotate(backgroundAnimationTime / 900 + progress * 2.2);
-
-                    // Main fiery core - most intense, yellow-white
-                    ctx.fillStyle = `rgba(255, 240, 0, ${alpha * 0.95})`; // Brighter yellow-white center
-                    ctx.beginPath();
-                    ctx.arc(0, 0, currentRadius * 0.28, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    // Middle fiery layer - bright orange
-                    ctx.fillStyle = `rgba(255, 165, 0, ${alpha * 0.75})`; // Bright Orange
-                    ctx.beginPath();
-                    ctx.arc(0, 0, currentRadius * 0.58, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    // Outer fiery layer - vibrant red
-                    ctx.fillStyle = `rgba(255, 69, 0, ${alpha * 0.55})`; // Vibrant Red (Orange-Red)
-                    ctx.beginPath();
-                    ctx.arc(0, 0, currentRadius, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    // Pixelated rotating fire bits
-                    const particleCount = 32; // More particles for a denser fire effect
-                    const pixelSize = 3; // For pixelated fire
-                    for (let i = 0; i < particleCount; i++) {
-                        const angle = i * (Math.PI * 2 / particleCount) + backgroundAnimationTime / 300;
-                        const pDist = currentRadius * 0.5 + Math.sin(backgroundAnimationTime / 600 + i) * 4;
-                        const particleAlpha = (0.3 + Math.random() * 0.4) * alpha;
-                        let fireParticleColor;
-                        const randColor = Math.random();
-                        if (randColor < 0.33) {
-                            fireParticleColor = `rgba(255, 255, 180, ${particleAlpha})`; // Yellow
-                        } else if (randColor < 0.66) {
-                            fireParticleColor = `rgba(255, 150, 40, ${particleAlpha})`; // Orange
-                        } else {
-                            fireParticleColor = `rgba(255, 80, 0, ${particleAlpha})`; // Red
-                        }
-                        ctx.fillStyle = fireParticleColor;
-                        ctx.fillRect(Math.cos(angle) * pDist - pixelSize / 2, Math.sin(angle) * pDist - pixelSize / 2, pixelSize, pixelSize);
-                    }
-
-                    // Add a twinkling ring of stars around
-                    ctx.strokeStyle = `rgba(255, 210, 120, ${alpha * 0.45})`;
-                    ctx.lineWidth = 2;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, currentRadius * 1.2, 0, Math.PI * 2);
-                    ctx.stroke();
-
-                    ctx.shadowBlur = 0; // Reset shadow
-                    ctx.restore(); // Restore context after drawing plasma_explosion
-                } else if (effect.type === 'meteor_explosion') {
-                    const progress = effect.timer / effect.duration;
-                    const alpha = 0.95 * (1 - progress);
-                    const currentRadius = effect.radius * (0.6 + progress * 1.6);
-
-                    ctx.save();
-                    ctx.translate(effect.x, effect.y);
-                    // Bright core
-                    ctx.fillStyle = `rgba(255, 200, 80, ${alpha * 0.95})`;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, currentRadius * 0.2, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    // Orange flash
-                    ctx.fillStyle = `rgba(255, 140, 0, ${alpha * 0.8})`;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, currentRadius * 0.7, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    // Outer ring
-                    ctx.fillStyle = `rgba(255, 90, 20, ${alpha * 0.6})`;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, currentRadius, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    ctx.restore();
-                } else if (effect.type === 'bossDeathDamage') {
-                    const progress = effect.timer / effect.duration;
-                    const alpha = 1 - progress;
-                    // Current radius should be based on initial boss radius or a fixed large radius
-                    const currentRadius = effect.radius * (1 + progress * 2); // Expanding for visual effect
-
-                    ctx.fillStyle = `rgba(255, 255, 150, ${alpha * 0.8})`;
-                    ctx.beginPath();
-                    ctx.arc(effect.x, effect.y, currentRadius * 0.3, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    ctx.fillStyle = `rgba(255, 69, 0, ${alpha * 0.7})`;
-                    ctx.beginPath();
-                    ctx.arc(effect.x, effect.y, currentRadius, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    ctx.strokeStyle = `rgba(255, 0, 0, ${alpha})`;
-                    ctx.lineWidth = 5 * (1 - progress);
-                    ctx.beginPath();
-                    ctx.arc(effect.x, effect.y, currentRadius * 0.8, 0, Math.PI * 2);
-                    ctx.stroke();
-
-                    ctx.strokeStyle = `rgba(255, 165, 0, ${alpha * 0.6})`;
-                    ctx.lineWidth = 3 * (1 - progress);
-                    ctx.beginPath();
-                    ctx.arc(effect.x, effect.y, currentRadius * 1.1, 0, Math.PI * 2);
-                    ctx.stroke();
-                } else if (effect.type === 'tornado_grenade') {
-                    const progress = effect.timer / effect.duration;
-                    const alpha = 0.8 * (1 - progress);
-                    const currentRadius = effect.radius;
-                    const pixelDensity = 5; // Smaller value = more pixels
-
-                    // Outer swirling lines - white/gray vortex style
-                    ctx.strokeStyle = `rgba(230, 230, 230, ${alpha * 0.9})`; // Brighter gray-white for lines
-                    ctx.lineWidth = 3; // Thicker lines
-                    for (let i = 0; i < 6; i++) { // More lines
-                        // Vortex Grenade: The VORTEX animation should be faster to show the vortex's strength,
-                        // at each Level this rotation should be even faster!
-                        const rotationSpeed = 0.5 + (effect.level * 0.2); // Base 0.5, Increased to 0.2 per level
-                        const startAngle = (gameTime / (400 / rotationSpeed)) + i * (Math.PI * 2 / 6); // Faster rotation based on level
-                        const endAngle = startAngle + Math.PI * 1.6; // Longer arcs
-                        ctx.beginPath();
-                        ctx.arc(effect.x, effect.y, currentRadius * 0.5 + i * (currentRadius * 0.08), startAngle, endAngle);
-                        ctx.stroke();
-                    }
-
-                    // Central pixelated core - denser, more varied
-                    ctx.fillStyle = `rgba(210, 210, 210, ${alpha * 0.9})`; // Soft gray-white for core
-                    const innerPulseRadius = currentRadius * 0.4;
-                    for (let x = -innerPulseRadius; x <= innerPulseRadius; x += pixelDensity) {
-                        for (let y = -innerPulseRadius; y <= innerPulseRadius; y += pixelDensity) {
-                            if (distance(0, 0, x, y) < innerPulseRadius) {
-                                ctx.fillRect(x, y, pixelDensity, pixelDensity);
-                            }
-                        }
-                    }
-
-                    // Subtle inner glow
-                    ctx.fillStyle = `rgba(255, 255, 255, ${alpha * 0.2 + Math.sin(gameTime / 200) * 0.1})`; // Pulsating white glow
-                    ctx.beginPath();
-                    ctx.arc(effect.x, effect.y, innerPulseRadius * 0.5, 0, Math.PI * 2);
-                    ctx.fill();
-
-                } else if (effect.type === 'plasma') {
-                    // Just draw the area, particles are handled separately
-                    const progress = effect.timer / effect.duration;
-                    const alpha = 0.5 * (1 - progress);
-                    // Updated drawing for Plasma Area effect
-                    ctx.save();
-                    ctx.translate(effect.x, effect.y);
-
-                    const currentPlasmaRadius = effect.radius * (0.8 + 0.5 * progress); // Slightly expand and fade out
-                    const pixelSize = 4;
-
-                    // Inner, more solid orange plasma
-                    ctx.fillStyle = `rgba(255, 140, 0, ${alpha})`; // Dark orange
-                    for (let x = -currentPlasmaRadius * 0.6; x <= currentPlasmaRadius * 0.6; x += pixelSize) {
-                        for (let y = -currentPlasmaRadius * 0.6; y <= currentPlasmaRadius * 0.6; y += pixelSize) {
-                            if (distance(0, 0, x, y) < currentPlasmaRadius * 0.6) {
-                                ctx.fillRect(x, y, pixelSize, pixelSize);
-                            }
-                        }
-                    }
-
-                    // Outer, more diffuse red plasma
-                    ctx.fillStyle = `rgba(255, 0, 0, ${alpha * 0.6})`; // Red
-                    for (let x = -currentPlasmaRadius; x <= currentPlasmaRadius; x += pixelSize) {
-                        for (let y = -currentPlasmaRadius; y <= currentPlasmaRadius; y += pixelSize) {
-                            if (distance(0, 0, x, y) < currentPlasmaRadius) {
-                                ctx.fillRect(x, y, pixelSize, pixelSize);
-                            }
-                        }
-                    }
-
-                    // Subtle yellow core pulsating glow
-                    ctx.fillStyle = `rgba(255, 255, 0, ${alpha * 0.4 + Math.sin(gameTime / 150) * 0.2})`; // Yellow
-                    ctx.beginPath();
-                    ctx.arc(0, 0, currentPlasmaRadius * 0.3, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    ctx.restore();
-                } else if (effect.type === 'venom_trail') {
-                    const progress = effect.timer / effect.duration;
-                    const alpha = 0.7 * (1 - progress); // Starts with higher opacity
-                    const currentRadius = effect.radius * (0.8 + 0.5 * progress); // Expands slightly
-
-                    ctx.save();
-                    ctx.translate(effect.x, effect.y);
-
-                    // Inner, denser green-yellow core
-                    ctx.fillStyle = `rgba(173, 255, 47, ${alpha})`; // GreenYellow
-                    ctx.beginPath();
-                    ctx.arc(0, 0, currentRadius * 0.4, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    // Outer, more diffuse green-black area
-                    ctx.fillStyle = `rgba(0, 100, 0, ${alpha * 0.6})`; // DarkGreen
-                    for (let x = -currentRadius; x <= currentRadius; x += 5) { // Pixelated effect
-                        for (let y = -currentRadius; y <= currentRadius; y += 5) {
-                            if (distance(0, 0, x, y) < currentRadius) {
-                                ctx.fillRect(x, y, 5, 5);
-                            }
-                        }
-                    }
-
-                    // Pulsating outline
-                    ctx.strokeStyle = `rgba(0, 255, 0, ${alpha * 0.8 + Math.sin(gameTime / 100) * 0.2})`; // Bright Green
-                    ctx.lineWidth = 3;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, currentRadius * 0.8, 0, Math.PI * 2);
-                    ctx.stroke();
-
-                    ctx.restore();
-                } else if (effect.type === 'gravitational_orb') {
-                    const progress = effect.timer / effect.duration;
-                    const alpha = 0.95 * (1 - progress);
-                    const pulseRadius = effect.radius * (0.5 + Math.sin(gameTime / 110) * 0.06);
-
-                    ctx.save();
-                    ctx.translate(effect.x, effect.y);
-                    // Inner core: black hole look
-                    ctx.shadowBlur = 16 * (1 - progress);
-                    ctx.shadowColor = 'rgba(255,140,0,0.9)'; // orange glow
-
-                    ctx.fillStyle = `rgba(0,0,0,${0.95})`;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, effect.radius * 0.28, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    // Bright orange orbit ring
-                    ctx.strokeStyle = `rgba(255,140,0,${alpha * 0.9})`;
-                    ctx.lineWidth = 3;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, pulseRadius, 0, Math.PI * 2);
-                    ctx.stroke();
-
-                    // Subtle outer glow ring
-                    ctx.strokeStyle = `rgba(255,165,0,${alpha * 0.45})`;
-                    ctx.lineWidth = 6;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, effect.radius * 0.9, 0, Math.PI * 2);
-                    ctx.stroke();
-
-                    ctx.restore();
-
-                    // Orbit path around player: orange dashed-ish ring
-                    ctx.save();
-                    ctx.strokeStyle = `rgba(255,140,0,${Math.max(0.12, alpha * 0.28)})`;
-                    ctx.lineWidth = 1.8;
-                    ctx.beginPath();
-                    ctx.arc(effect.player.x, effect.player.y, effect.orbitRadius, 0, Math.PI * 2);
-                    ctx.stroke();
-                    ctx.restore();
-                } else if (effect.type === 'laser_slash') {
-                    const progress = effect.timer / effect.duration;
-                    const alpha = 0.82 * (1 - progress);
-
-                    const sweepProgress = Math.min(1, effect.timer / Math.max(1, effect.duration));
-                    const sweepArc = effect.arcWidth * sweepProgress;
-                    const start = effect.sweepStart;
-                    const end = start + effect.sweepDirection * sweepArc;
-                    const outerRadius = effect.range * (0.98 + progress * 0.05);
-                    const tipRadius = Math.max(6, effect.range * 0.05);
-
-                    ctx.save();
-                    ctx.shadowBlur = 18;
-                    ctx.shadowColor = 'rgba(0, 255, 127, 0.65)';
-
-                    ctx.strokeStyle = `rgba(0, 255, 127, ${alpha * 0.22})`;
-                    ctx.lineWidth = 18;
-                    ctx.beginPath();
-                    ctx.arc(effect.player.x, effect.player.y, outerRadius, start, end, effect.sweepDirection === 1);
-                    ctx.stroke();
-
-                    ctx.strokeStyle = `rgba(0, 255, 127, ${alpha * 0.72})`;
-                    ctx.lineWidth = 8;
-                    ctx.beginPath();
-                    ctx.arc(effect.player.x, effect.player.y, outerRadius * 0.92, start, end, effect.sweepDirection === 1);
-                    ctx.stroke();
-
-                    ctx.fillStyle = `rgba(0, 255, 127, ${alpha * 0.18})`;
-                    ctx.beginPath();
-                    ctx.moveTo(effect.player.x + Math.cos(start) * tipRadius, effect.player.y + Math.sin(start) * tipRadius);
-                    ctx.arc(effect.player.x, effect.player.y, outerRadius, start, end, effect.sweepDirection === -1);
-                    ctx.lineTo(effect.player.x + Math.cos(end) * tipRadius, effect.player.y + Math.sin(end) * tipRadius);
-                    ctx.closePath();
-                    ctx.fill();
-
-                    ctx.shadowBlur = 0;
-                    ctx.restore();
-                } else if (effect.type === 'enemyAttack') {
-                    const progress = effect.timer / effect.duration;
-                    const alpha = Math.max(0, 0.75 * (1 - progress));
-                    const size = effect.radius * (0.7 + progress * 0.8);
-
-                    const attackColorMap = {
-                        poison: 'rgba(0, 230, 90, 0.85)',
-                        slow: 'rgba(70, 150, 255, 0.85)',
-                        push: 'rgba(255, 165, 0, 0.9)',
-                        stun: 'rgba(255, 220, 100, 0.95)',
-                        pierce: 'rgba(255, 90, 180, 0.85)',
-                        melee: 'rgba(255, 110, 110, 0.9)'
-                    };
-                    const color = attackColorMap[effect.attackType] || 'rgba(255, 255, 255, 0.8)';
-                    const fillColor = color.replace(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*[\d.]+\)/, 'rgba($1,$2,$3,0.18)');
-
-                    ctx.save();
-                    ctx.strokeStyle = color.replace(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*[\d.]+\)/, `rgba($1,$2,$3,${alpha})`);
-                    ctx.lineWidth = 3 * (1 - progress) + 1;
-                    ctx.beginPath();
-                    ctx.arc(effect.x, effect.y, size, 0, Math.PI * 2);
-                    ctx.stroke();
-
-                    ctx.fillStyle = fillColor;
-                    ctx.beginPath();
-                    ctx.arc(effect.x, effect.y, size * 0.55, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.restore();
-                }
-            }
-
-            for (const orb of expOrbs) {
-                ctx.beginPath();
-                ctx.arc(orb.x, orb.y, orb.radius, 0, Math.PI * 2);
-                ctx.fillStyle = orb.color;
-                ctx.fill();
-                ctx.stroke(); // Outline for orbs
-
-                if (orb.value > 1 || orb.type === 'healthPotion') {
-                    ctx.beginPath();
-                    ctx.arc(orb.x, orb.y, orb.radius * 1.5 + Math.sin(gameTime / 150) * 2, 0, Math.PI * 2);
-                    ctx.strokeStyle = orb.color.replace(')', ', 0.5)');
-                    ctx.lineWidth = 3;
-                    ctx.stroke();
-                }
-            }
-
-            for (const particle of particles) {
-                ctx.beginPath();
-                ctx.rect(particle.x - particle.radius, particle.y - particle.radius, particle.radius * 2, particle.radius * 2); // Draw as square for pixelated look
-                ctx.fillStyle = particle.color.replace(')', `, ${particle.alpha})`);
-                ctx.fill();
-            }
-
-            for (const projectile of projectiles) {
-                // Draw projectile trail (the "drawing" trace)
-                if (projectile.maxTrailPoints > 0) { // Only draw if trail is enabled (i.e. not boomerang)
-                    for (let i = projectile.trailPoints.length - 1; i > 0; i--) {
-                        const point1 = projectile.trailPoints[i];
-                        const point2 = projectile.trailPoints[i - 1];
-                        
-                        const alphaFactor = (i / projectile.trailPoints.length);
-                        const trailAlpha = Math.max(0, Math.min(1, alphaFactor));
-
-                        // Main trail color (fading)
-                        ctx.beginPath();
-                        ctx.moveTo(point1.x, point1.y);
-                        ctx.lineTo(point2.x, point2.y);
-                        
-                        // Use a dedicated trail color for basic projectiles so the hue remains consistent
-                        if (projectile.type === 'basic') {
-                            const trailColor = projectile.trailColor || projectile.color;
-                            ctx.strokeStyle = trailColor.replace(')', `, ${trailAlpha * 0.9})`);
-                            ctx.lineWidth = (projectile.radius * 0.45) * trailAlpha;
-                        } else {
-                            ctx.strokeStyle = projectile.color.replace(')', `, ${trailAlpha * 0.8})`);
-                            ctx.lineWidth = (projectile.radius * 0.5) * trailAlpha;
-                        }
-                        ctx.stroke();
-
-                        if (projectile.type !== 'basic') {
-                            ctx.beginPath(); // New path for outline
-                            ctx.moveTo(point1.x, point1.y);
-                            ctx.lineTo(point2.x, point2.y);
-                            ctx.strokeStyle = `rgba(0, 0, 0, ${trailAlpha * 0.5})`;
-                            ctx.lineWidth = ((projectile.radius * 0.5) + 2) * trailAlpha;
-                            ctx.stroke();
-                        }
-                    }
-                }
-
-                ctx.save();
-                ctx.translate(projectile.x, projectile.y);
-                
-                // tactic_Boomerang always rotates while active
-                if (projectile.type === 'tactic_boomerang') {
-                    ctx.rotate(projectile.angle + tactic_boomerangAnimationState); // Use global state
-                } else if (projectile.type === 'zap') {
-                    // Apply ZAP specific rotation and scaling
-                    ctx.rotate(projectile.angle + projectile.zapRotation);
-                    ctx.scale(projectile.zapCurrentScale, projectile.zapCurrentScale);
-                } else {
-                    ctx.rotate(projectile.angle);
-                }
-
-                if (projectile.type === 'basic') {
-                    const length = projectile.radius * 6; // Longer for laser
-                    const width = projectile.radius * 0.6; // Thinner for laser
-
-                    ctx.fillStyle = projectile.color;
-                    ctx.shadowBlur = 25; // Increased glow for laser (was 12)
-                    ctx.shadowColor = projectile.color;
-
-                    // Draw the main body of the laser as a single filled rectangle
-                    // Adjusted to start slightly behind center to give space for the point
-                    ctx.fillRect(-length * 0.4, -width / 2, length * 0.8, width);
-
-                    // Draw a pointed, triangular tip for laser effect at the front
-                    ctx.beginPath();
-                    ctx.moveTo(length * 0.4, 0); // Point of the laser
-                    ctx.lineTo(length * 0.4 - width, -width / 2); // Top base of triangle
-                    ctx.lineTo(length * 0.4 - width, width / 2); // Bottom base of triangle
-                    ctx.closePath();
-                    ctx.fill();
-
-                    // Optional: Draw a rounded back for the laser (small arc)
-                    ctx.beginPath();
-                    ctx.arc(-length * 0.4, 0, width / 2, Math.PI / 2, 3 * Math.PI / 2, false);
-                    ctx.closePath();
-                    ctx.fill();
-
-                    ctx.shadowBlur = 0; // Reset shadow
-                } else if (projectile.type === 'laser_slash_projectile') {
-                    const projLength = projectile.radius * 4;
-                    const projWidth = projectile.radius * 1.8;
-                    ctx.fillStyle = projectile.color;
-                    ctx.shadowBlur = 22;
-                    ctx.shadowColor = projectile.color;
-
-                    ctx.fillRect(-projLength / 2, -projWidth / 2, projLength, projWidth);
-                    ctx.beginPath();
-                    ctx.moveTo(projLength / 2, 0);
-                    ctx.lineTo(projLength / 2 - projWidth, -projWidth / 1.5);
-                    ctx.lineTo(projLength / 2 - projWidth, projWidth / 1.5);
-                    ctx.closePath();
-                    ctx.fill();
-
-                    ctx.shadowBlur = 0;
-                } else if (projectile.type === 'tactic_boomerang') {
-                    const visualSize = projectile.radius * 2.4;
-                    const thickness = projectile.radius * 0.9;
-
-                    ctx.fillStyle = projectile.color; // Golden boomerang
-                    ctx.strokeStyle = '#333333'; // Dark outline
-                    ctx.lineWidth = 2;
-                    ctx.shadowBlur = 12;
-                    ctx.shadowColor = 'rgba(255, 215, 80, 0.9)';
-
-                    // Draw the distinctive boomerang loop
-                    ctx.beginPath();
-                    ctx.arc(0, 0, visualSize, -Math.PI * 0.45, Math.PI * 0.45);
-                    ctx.lineTo(visualSize * 0.28, thickness);
-                    ctx.arc(0, 0, visualSize * 0.62, Math.PI * 0.45, -Math.PI * 0.45, true);
-                    ctx.closePath();
-                    ctx.fill();
-                    ctx.stroke();
-
-                    // Add pixel detail to emphasize the drone effect
-                    const detailPixelSize = 2;
-                    for (let i = 0; i < 32; i++) {
-                        const xOffset = (Math.random() - 0.5) * visualSize * 1.8;
-                        const yOffset = (Math.random() - 0.5) * visualSize * 1.8;
-                        if (ctx.isPointInPath(xOffset, yOffset)) {
-                            ctx.fillStyle = `rgba(255, 248, 180, ${Math.random() * 0.35 + 0.2})`;
-                            ctx.fillRect(xOffset, yOffset, detailPixelSize, detailPixelSize);
-                        }
-                    }
-                    ctx.shadowBlur = 0;
-
-                } else if (projectile.type === 'explosive') {
-                    // Refactored PLASMA EXPLOSION appearance completely, keeping original color (Orange)
-                    const radius = projectile.radius * 1.5; // Overall size
-                    const numSegments = 6; // Number of "petals" or segments
-                    const innerRadius = radius * 0.4;
-                    const outerRadius = radius * 1.0;
-                    const jitter = radius * 0.1; // Randomness for jagged edges
-
-                    ctx.shadowBlur = 20;
-                    ctx.shadowColor = projectile.color; // Orange glow
-
-                    ctx.fillStyle = projectile.color.replace(')', ', 0.9)'); // Solid orange for main body
-
-                    ctx.beginPath();
-                    ctx.moveTo(innerRadius, 0);
-                    for (let i = 0; i <= numSegments; i++) {
-                        const angle = i * (Math.PI * 2 / numSegments);
-                        const nextAngle = (i + 0.5) * (Math.PI * 2 / numSegments);
-
-                        // Outer point (petal tip) with jitter
-                        const currentOuterRadius = outerRadius + (Math.random() - 0.5) * jitter;
-                        ctx.lineTo(Math.cos(angle) * currentOuterRadius, Math.sin(angle) * currentOuterRadius);
-
-                        // Inner point (between petals) with jitter
-                        const currentInnerRadius = innerRadius + (Math.random() - 0.5) * jitter;
-                        ctx.lineTo(Math.cos(nextAngle) * currentInnerRadius, Math.sin(nextAngle) * currentInnerRadius);
-                    }
-                    ctx.closePath();
-                    ctx.fill();
-                    ctx.stroke(); // Outline
-
-                    // Central glowing core
-                    ctx.fillStyle = `rgba(255, 255, 0, ${0.8 + Math.sin(gameTime / 100) * 0.2})`; // Yellow core, pulsating
-                    ctx.beginPath();
-                    ctx.arc(0, 0, radius * 0.3, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    // Small fire particles within
-                    const particleCount = 15;
-                    for (let i = 0; i < particleCount; i++) {
-                        const pAngle = Math.random() * Math.PI * 2;
-                        const pDist = Math.random() * radius * 0.8;
-                        const pSize = 2 + Math.random() * 3;
-                        ctx.fillStyle = `rgba(255, ${Math.floor(100 + Math.random() * 155)}, 0, ${0.5 + Math.random() * 0.5})`;
-                        ctx.fillRect(Math.cos(pAngle) * pDist, Math.sin(pAngle) * pDist, pSize, pSize);
-                    }
-                    ctx.shadowBlur = 0;
-
-                } else if (projectile.type === 'letal_shot') {
-                    ctx.fillStyle = projectile.color; // Pink
-                    ctx.strokeStyle = 'black'; // Black outline
-                    ctx.lineWidth = 2;
-                    ctx.shadowBlur = 15;
-                    ctx.shadowColor = projectile.color;
-
-                    const length = projectile.radius * 6; // Longer laser
-                    const width = projectile.radius * 0.6;
-
-                    // Draw as a pixelated pink arrow with outline
-                    const tipX = length / 2;
-                    const tipY = 0;
-                    const backX = -length / 2;
-                    const halfWidth = width / 2;
-
-                    ctx.beginPath();
-                    // Top line of arrow
-                    ctx.moveTo(tipX, tipY);
-                    ctx.lineTo(backX, -halfWidth);
-                    // Bottom line of arrow
-                    ctx.lineTo(backX, halfWidth);
-                    ctx.closePath();
-                    ctx.fill();
-                    ctx.stroke(); // Outline for letal_shot
-
-                    ctx.shadowBlur = 0;
-
-                } else if (projectile.type === 'zap') {
-                    const visualSize = projectile.radius * 2.2;
-                    ctx.fillStyle = projectile.color; // Neon cyan
-                    ctx.strokeStyle = '#004466'; // Dark blue outline
-                    ctx.lineWidth = 2;
-                    ctx.shadowBlur = 18;
-                    ctx.shadowColor = '#00FFFF';
-
-                    const boltWidth = visualSize * 0.25;
-                    const boltHeight = visualSize * 1.7;
-
-                    ctx.beginPath();
-                    ctx.moveTo(0, 0);
-                    ctx.lineTo(boltWidth * 0.3, -boltHeight * 0.18);
-                    ctx.lineTo(-boltWidth * 0.23, -boltHeight * 0.45);
-                    ctx.lineTo(boltWidth * 0.75, -boltHeight * 0.55);
-                    ctx.lineTo(boltWidth * 0.2, -boltHeight * 0.85);
-                    ctx.lineTo(-boltWidth * 0.65, -boltHeight * 0.6);
-                    ctx.lineTo(-boltWidth * 0.1, -boltHeight * 0.4);
-                    ctx.closePath();
-                    ctx.fill();
-                    ctx.stroke();
-
-                    // White core line for additional contrast
-                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
-                    ctx.lineWidth = 1.5;
-                    ctx.beginPath();
-                    ctx.moveTo(0, -visualSize * 0.05);
-                    ctx.lineTo(boltWidth * 0.28, -boltHeight * 0.2);
-                    ctx.lineTo(-boltWidth * 0.15, -boltHeight * 0.4);
-                    ctx.lineTo(boltWidth * 0.55, -boltHeight * 0.5);
-                    ctx.stroke();
-
-                    const sparkCount = 12;
-                    const sparkSize = 1.8;
-                    for (let i = 0; i < sparkCount; i++) {
-                        const pAngle = Math.random() * Math.PI * 2;
-                        const pDist = Math.random() * visualSize * 0.9;
-                        ctx.fillStyle = `rgba(255, 255, 255, ${0.45 + Math.random() * 0.35})`;
-                        ctx.fillRect(Math.cos(pAngle) * pDist, Math.sin(pAngle) * pDist, sparkSize, sparkSize);
-                    }
-                    ctx.shadowBlur = 0;
-
-                } else if (projectile.type === 'tornado_grenade_launcher') {
-                     ctx.fillStyle = projectile.color; // Cyan grenade
-                     ctx.strokeStyle = '#004D66'; // Dark teal outline
-                     ctx.lineWidth = 2;
-                     const grenadeSize = projectile.radius * 2;
-                     ctx.shadowBlur = 18;
-                     ctx.shadowColor = projectile.color;
-
-                     // Draw a swirling orb body with pixel texture
-                     const pixelSize = 2;
-                     for (let x = -grenadeSize / 2; x <= grenadeSize / 2; x += pixelSize) {
-                         for (let y = -grenadeSize / 2; y <= grenadeSize / 2; y += pixelSize) {
-                             if (distance(0, 0, x, y) < grenadeSize * 0.45) {
-                                 if (Math.random() < 0.65) {
-                                     ctx.fillRect(x, y, pixelSize, pixelSize);
-                                 }
-                             }
-                         }
-                     }
-
-                     // Outline and ring
-                     ctx.beginPath();
-                     ctx.arc(0, 0, grenadeSize / 2, 0, Math.PI * 2);
-                     ctx.stroke();
-                     ctx.beginPath();
-                     ctx.ellipse(0, 0, grenadeSize * 0.55, grenadeSize * 0.35, Math.PI / 6, 0, Math.PI * 2);
-                     ctx.stroke();
-
-                     // Draw the pin/handle
-                     ctx.fillStyle = '#FFFFFF';
-                     ctx.fillRect(-2, -grenadeSize / 2 - 4, 4, 4);
-                     ctx.fillRect(-4, -grenadeSize / 2 - 6, 8, 2);
-                     ctx.strokeStyle = '#004D66';
-                     ctx.strokeRect(-2, -grenadeSize / 2 - 4, 4, 4);
-                     ctx.strokeRect(-4, -grenadeSize / 2 - 6, 8, 2);
-                     ctx.shadowBlur = 0;
-
-                } else {
-                    // Default behavior for other projectiles (if any, still pixelated)
-                    ctx.fillStyle = projectile.color;
-                    ctx.strokeStyle = 'black'; // Black outline for general projectiles
-                    ctx.lineWidth = 2;
-                    ctx.shadowBlur = 5;
-                    ctx.shadowColor = projectile.color;
-                    // Draw as square for pixelated look
-                    ctx.fillRect(-projectile.radius, -projectile.radius, projectile.radius * 2, projectile.radius * 2);
-                    ctx.strokeRect(-projectile.radius, -projectile.radius, projectile.radius * 2, projectile.radius * 2); // Outline
-                    ctx.shadowBlur = 0;
-                }
-
-                ctx.restore();
-            }
-
-            for (const enemy of enemies) {
-                enemy.draw();
-            }
-
-            for (const drop of ammoDrops) {
-                ctx.save();
-                const nowTime = Date.now();
-                const dropAge = nowTime - drop.spawnTime;
-                const alpha = Math.max(0, 1 - dropAge / drop.duration);
-                // Spawn animation progress (scale from small to full)
-                const spawnDur = drop.spawnAnimDuration || 260;
-                const spawnProgress = Math.min(1, dropAge / spawnDur);
-                const scale = 0.2 + 0.8 * spawnProgress;
-                ctx.globalAlpha = alpha;
-                ctx.translate(drop.x, drop.y);
-                ctx.scale(scale, scale);
-                ctx.fillStyle = 'rgba(255, 200, 100, 0.95)';
-                ctx.strokeStyle = drop.borderColor;
-                ctx.lineWidth = 5;
-                ctx.shadowBlur = 20;
-                ctx.shadowColor = drop.borderColor;
-                ctx.beginPath();
-                ctx.arc(0, 0, drop.radius, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke();
-                ctx.shadowBlur = 0;
-                ctx.fillStyle = '#000000';
-                ctx.font = 'bold 14px "Press Start 2P"';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(drop.valueLabel, 0, -2);
-                ctx.restore();
-            }
-
-            for (const player of players) {
-                player.draw();
-            }
-
-            // Draw floating damage popups (persisting after enemy death)
-            for (const p of floatingDamagePopups) {
-                ctx.save();
-                ctx.translate(p.x, p.y);
-                const t = p.timer;
-                const d = Math.max(1, p.duration || 700);
-                const progress = Math.min(1, t / d);
-                const rise = p.risePixels || 26;
-                const y = - (progress * rise) - 8;
-                const alpha = 1 - progress;
-                const scale = 1 + (0.18 * (1 - progress));
-
-                ctx.globalAlpha = Math.max(0, alpha);
-                const color = p.color || '#00FFD5';
-                // Outline
-                ctx.font = `bold ${Math.round((p.fontSize || 14) * scale)}px "Press Start 2P", monospace`;
-                ctx.textAlign = 'center';
-                ctx.lineWidth = 2;
-                ctx.strokeStyle = 'rgba(0,0,0,' + (0.8 * alpha) + ')';
-                ctx.strokeText(p.value, 0, y);
-                // Glow fill
-                ctx.shadowColor = color;
-                ctx.shadowBlur = 10 * (1 - progress);
-                ctx.fillStyle = color;
-                ctx.fillText(p.value, 0, y);
-                ctx.shadowBlur = 0;
-                ctx.restore();
-            }
-
-            // restore to screen space for HUD
-            ctx.restore();
-
-            // Only draw wave progress if not on the final boss wave
-            if (waveLevel < 50) {
-                const waveProgress = currentWaveEnemyCount > 0 ? Math.min(1, Math.max(0, enemiesDefeatedThisWave / currentWaveEnemyCount)) : 0;
-                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-                ctx.fillRect(20, canvas.height - 30, canvas.width - 40, 10);
-
-                ctx.fillStyle = 'rgba(255, 255, 0, 0.7)';
-                ctx.fillRect(20, canvas.height - 30, (canvas.width - 40) * waveProgress, 10);
-
-                ctx.strokeStyle = 'white';
-                ctx.lineWidth = 1;
-                ctx.strokeRect(20, canvas.height - 30, canvas.width - 40, 10);
-
-                ctx.fillStyle = 'white';
-                ctx.textAlign = 'center';
-                if (showWaveClearedText) {
-                    const appear = Math.min(1, waveClearTimer / 300);
-                    const fade = waveClearTimer > 1100 ? Math.max(0, 1 - (waveClearTimer - 1100) / 300) : 1;
-                    const alpha = appear * fade;
-                    const scale = 1 + 0.22 * alpha;
-                    const textX = canvas.width / 2;
-                    const textY = canvas.height / 2;
-                    const waveColorEven = ['#AB7BFF', '#DDA0FF'];
-                    const waveColorOdd = ['#66D8FF', '#9CEBFF'];
-                    const gradient = ctx.createLinearGradient(textX - 220, textY - 20, textX + 220, textY + 20);
-
-                    if (waveLevel % 2 === 0) {
-                        gradient.addColorStop(0, waveColorEven[0]);
-                        gradient.addColorStop(1, waveColorEven[1]);
-                    } else {
-                        gradient.addColorStop(0, waveColorOdd[0]);
-                        gradient.addColorStop(1, waveColorOdd[1]);
-                    }
-
-                    ctx.save();
-                    ctx.globalAlpha = alpha;
-                    ctx.textBaseline = 'middle';
-                    ctx.font = `bold ${Math.round(46 * scale)}px "Press Start 2P"`;
-                    ctx.fillStyle = gradient;
-                    // Choose outline color based on current gradient (pink/purple -> purple outline, blue -> dark blue)
-                    const outlineColor = (waveLevel % 2 === 0) ? '#800080' : '#003366';
-                    ctx.lineWidth = 6; // slightly thinner contour
-                    ctx.shadowColor = waveLevel % 2 === 0 ? 'rgba(180, 120, 255, 0.92)' : 'rgba(90, 215, 255, 0.92)';
-                    ctx.shadowBlur = 20 * alpha;
-                    ctx.strokeStyle = outlineColor;
-                    ctx.strokeText(`PRÓXIMA ONDA: ${waveLevel + 1}`, textX, textY);
-                    ctx.fillText(`PRÓXIMA ONDA: ${waveLevel + 1}`, textX, textY);
-
-                    ctx.font = `12px "Press Start 2P"`;
-                    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-                    ctx.shadowBlur = 0;
-                    // Add black stroke to the prepare text for better contrast
-                    ctx.lineWidth = 3;
-                    ctx.strokeStyle = '#000000';
-                    ctx.strokeText('PREPARE-SE PARA A PRÓXIMA ONDA', textX, textY + Math.round(52 * scale));
-                    ctx.fillText('PREPARE-SE PARA A PRÓXIMA ONDA', textX, textY + Math.round(52 * scale));
-                    ctx.restore();
-                }
-                ctx.font = '16px "Press Start 2P"';
-                ctx.fillText(`ONDA ${waveLevel}`, canvas.width / 2, canvas.height - 46);
-                ctx.font = '12px "Press Start 2P"';
-                ctx.fillText(`${enemiesDefeatedThisWave}/${currentWaveEnemyCount}`, canvas.width / 2, canvas.height - 18);
-            } else {
-                ctx.font = '16px "Press Start 2P"';
-                ctx.fillStyle = '#FFD700'; // Gold color for final boss indicator
-                ctx.textAlign = 'center';
-                ctx.fillText(`AMEAÇA UNIVERSAL: ${enemies.length > 0 ? enemies[0].bossTitle : 'AGUARDANDO...'}`, canvas.width / 2, canvas.height - 25);
-            }
-
-
-            updateUI();
-        }
-
         function updateUI() {
             const p1 = players[0];
-            document.getElementById('p1-name-display').textContent = p1.name;
+            setDownedHud('game-ui', 'p1-name-display', p1);
             document.getElementById('p1-health').textContent = Math.round(p1.health);
             document.getElementById('p1-health-bar').style.width = `${Math.max(0, Math.min(100, (p1.health / p1.maxHealth) * 100))}%`;
             document.getElementById('p1-level').textContent = p1.level;
@@ -4620,7 +3343,7 @@
             document.getElementById('p1-projectiles').textContent = p1.projectileCount;
                 document.getElementById('p1-ammo').textContent = `${Math.round(p1.ammo)}/${Math.round(p1.maxAmmo)}`;
                 document.getElementById('p1-ammo-bar').style.width = `${Math.max(0, Math.min(100, (p1.ammo / p1.maxAmmo) * 100))}%`;
-            const p1PotentializadorBonus = p1.potentializadorBonusDamage || 0;
+            const p1PotentializadorBonus = p1.potentializerBonusDamage || 0;
             document.getElementById('p1-damage').textContent = p1PotentializadorBonus > 0 ? `${Math.round(p1.damage)} (+${p1PotentializadorBonus})` : Math.round(p1.damage);
             // Display current fire rate, including the active speedy_trigger bonus when present
             document.getElementById('p1-fire-rate').textContent = getShotsPerSecondText(p1);
@@ -4650,9 +3373,9 @@
                 const legendaryTextStyle = getAbilityTextStyle('speedy_trigger');
                 abilitiesHTML_p1 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('speedy_trigger')};"></div> ${getAbilityDisplayName('speedy_trigger')}</div>`;
             }
-            if (p1.legendaryAbilitiesLevels.potencializador > 0) {
-                const legendaryTextStyle = getAbilityTextStyle('potencializador');
-                abilitiesHTML_p1 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('potencializador')};"></div> ${getAbilityDisplayName('potencializador')}</div>`;
+            if (p1.legendaryAbilitiesLevels.potentializer > 0) {
+                const legendaryTextStyle = getAbilityTextStyle('potentializer');
+                abilitiesHTML_p1 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('potentializer')};"></div> ${getAbilityDisplayName('potentializer')}</div>`;
             }
             if (p1.legendaryAbilitiesLevels.bomb_shots > 0) {
                 const legendaryTextStyle = getAbilityTextStyle('bomb_shots');
@@ -4667,7 +3390,7 @@
 
             if (players.length > 1) {
                 const p2 = players[1];
-                document.getElementById('p2-name-display').textContent = p2.name;
+                setDownedHud('game-ui-right', 'p2-name-display', p2);
                 document.getElementById('p2-health').textContent = Math.round(p2.health);
                 document.getElementById('p2-health-bar').style.width = `${Math.max(0, Math.min(100, (p2.health / p2.maxHealth) * 100))}%`;
                 document.getElementById('p2-level').textContent = p2.level;
@@ -4678,7 +3401,7 @@
                 document.getElementById('p2-projectiles').textContent = p2.projectileCount;
                 document.getElementById('p2-ammo').textContent = `${Math.round(p2.ammo)}/${Math.round(p2.maxAmmo)}`;
                 document.getElementById('p2-ammo-bar').style.width = `${Math.max(0, Math.min(100, (p2.ammo / p2.maxAmmo) * 100))}%`;
-                const p2PotentializadorBonus = p2.potentializadorBonusDamage || 0;
+                const p2PotentializadorBonus = p2.potentializerBonusDamage || 0;
                 document.getElementById('p2-damage').textContent = p2PotentializadorBonus > 0 ? `${Math.round(p2.damage)} (+${p2PotentializadorBonus})` : Math.round(p2.damage);
                 // Display current fire rate, including the active speedy_trigger bonus when present
                 document.getElementById('p2-fire-rate').textContent = getShotsPerSecondText(p2);
@@ -4708,9 +3431,9 @@
                     const legendaryTextStyle = getAbilityTextStyle('speedy_trigger');
                     abilitiesHTML_p2 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('speedy_trigger')};"></div> ${getAbilityDisplayName('speedy_trigger')}</div>`;
                 }
-                if (p2.legendaryAbilitiesLevels.potencializador > 0) {
-                    const legendaryTextStyle = getAbilityTextStyle('potencializador');
-                    abilitiesHTML_p2 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('potencializador')};"></div> ${getAbilityDisplayName('potencializador')}</div>`;
+                if (p2.legendaryAbilitiesLevels.potentializer > 0) {
+                    const legendaryTextStyle = getAbilityTextStyle('potentializer');
+                    abilitiesHTML_p2 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('potentializer')};"></div> ${getAbilityDisplayName('potentializer')}</div>`;
                 }
                 if (p2.legendaryAbilitiesLevels.bomb_shots > 0) {
                     const legendaryTextStyle = getAbilityTextStyle('bomb_shots');
@@ -4750,7 +3473,9 @@
                 else if (hitsToKill <= 3) { label = 'MODERADA'; cssClass = 'difficulty-moderate'; }
                 else if (hitsToKill <= 6) { label = 'ALTA'; cssClass = 'difficulty-high'; }
                 else { label = 'EXTREMA'; cssClass = 'difficulty-extreme'; }
-                text = `${label} · VIDA ~${stats.health} · DANO ~${stats.damage}`;
+                const band = getSpawnBandForWave(waveLevel);
+                const density = `${band.batch} a cada ${(band.interval / 1000).toFixed(1)}s`;
+                text = `${label} · VIDA ~${stats.health} · DANO ~${stats.damage} · ${density}`;
             }
 
             // updateUI runs every frame: only touch the DOM (and re-layout the pause button) when the text changes
@@ -4801,14 +3526,14 @@
             if (titleText) {
                 titleText.style.display = 'block';
                 titleText.style.color = '#8FEFFF';
-                titleText.style.textShadow = '-2px -2px 0 #002244, 2px -2px 0 #002244, -2px 2px 0 #002244, 2px 2px 0 #002244, 0 0 18px rgba(0, 255, 255, 0.45)';
+                titleText.style.textShadow = '-4px -4px 0 #002244, 4px -4px 0 #002244, -4px 4px 0 #002244, 4px 4px 0 #002244, 8px 8px 0 #000';
                 titleText.style.zIndex = 99999;
                 titleText.textContent = 'SHOOT N\' SURVIVE';
             }
             if (pressText) {
                 pressText.style.display = 'block';
                 pressText.style.color = '#FF8BF7';
-                pressText.style.textShadow = '0 0 2px #8A00FF, 0 0 12px rgba(138, 0, 255, 0.35)';
+                pressText.style.textShadow = '2px 2px 0 #59006F, 4px 4px 0 #000';
                 pressText.style.zIndex = 99999;
             }
             // Add event listeners to dismiss the title screen
@@ -5083,7 +3808,7 @@
             // Force specific outline colors for requested abilities
             if (abilityId === 'gravitational_orb') abilityColor = '#FF8C00'; // Orange outline for ORBE GRAVITACIONAL
             if (abilityId === 'tornado_grenade') abilityColor = '#D3D3D3'; // Light gray for GRANADA VORTEX
-            if (abilityId === 'tactic_boomerang') abilityColor = '#8B4513'; // Brown for BUMERANGUE TÁTICO
+            if (abilityId === 'tactical_boomerang') abilityColor = '#8B4513'; // Brown for BUMERANGUE TÁTICO
             const outlineStyle = getAbilityTextOutlineStyle(abilityColor);
 
             let baseDescription = '';
@@ -5115,7 +3840,7 @@
                     gainDescription = `Cada nível adiciona +1 projétil e aumenta o raio da explosão em aproximadamente +15%, além de estender a duração das chamas em +1s por nível.`;
                     maxPowerDescription = `Dispara 3 estrelas adicionais em um cone.<br>`;
                     break;
-                case 'letal_shot':
+                case 'lethal_shot':
                     baseDescription = `<br><b style="${outlineStyle}">DANO:</b> <span style="${outlineStyle}">${currentDamage}</span> <br><b style="${outlineStyle}">ESPERA:</b> <span style="${outlineStyle}">${cooldownSeconds}s</span><br>Dispara um projétil perfurante que atravessa inimigos e causa dano concentrado.<br>`;
                     gainDescription = `Cada nível aumenta levemente o dano; no Nvl.Max (10) os projéteis também recebem +10% de velocidade.`;
                     maxPowerDescription = `Dispara 3 tiros letais adicionais em direções cardeais.<br>`;
@@ -5125,7 +3850,7 @@
                     gainDescription = `Cada nível adiciona +1 alvo adicional (a fórmula interna usa 2 + nível). Ex: Nvl.${nextLevel} alcança ${nextLevel + 2} alvos no total.`;
                     maxPowerDescription = `Além de paralisar, lança um novo ZAP na direção oposta do original, atingindo 12 alvos no total.<br>`;
                     break;
-                case 'tactic_boomerang':
+                case 'tactical_boomerang':
                     baseDescription = `<br><b style="${outlineStyle}">DANO:</b> <span style="${outlineStyle}">${currentDamage}</span> <br><b style="${outlineStyle}">ESPERA:</b> <span style="${outlineStyle}">${cooldownSeconds}s</span><br>Lança um bumerangue que vai e volta ao jogador, atingindo inimigos na ida e na volta.<br>`;
                     gainDescription = `Cada nível aumenta o número de bumerangues/projéteis disparados (mínimo 1 por nível).`;
                     maxPowerDescription = `Inimigos atingidos por um dos bumerangues são empurrados e geram uma explosão.<br>`;
@@ -5207,11 +3932,20 @@
             return Object.values(player.legendaryAbilitiesLevels).every(level => level > 0);
         }
 
+        // Basic upgrades that would do nothing for this player are not offered
+        function filterAvailableBasicUpgrades(options, player) {
+            return options.filter(option => {
+                if (option.id === 'experience') return (player.extraExpBonus || 0) < BALANCE.upgrades.maxExtraExpBonus;
+                if (option.id === 'projectile') return player.projectileCount < MAX_PROJECTILES_PER_VOLLEY;
+                return true;
+            });
+        }
+
         function pauseAllPlayersGadgetTimers() {
             if (!players || !players.length) return;
             const pauseTime = Date.now();
             players.forEach(player => {
-                if (!player) return;
+                if (!player || player._gadgetMenuPauseStartTime) return;
                 player._gadgetMenuPauseStartTime = pauseTime;
             });
         }
@@ -5219,9 +3953,8 @@
         function showUpgradeSelectionMenu(player) {
             debugLog('showUpgradeSelectionMenu called.');
             upgradingPlayer = player;
-            gamePaused = true;
             upgradeSelectionMenuVisible = true;
-            pauseAllPlayersGadgetTimers();
+            Game.pause();
             const menu = document.getElementById('upgrade-selection-menu');
             const optionsContainer = menu;
 
@@ -5240,7 +3973,7 @@
 
             // Set menu border and shadow
             menu.style.borderColor = borderColor;
-            menu.style.boxShadow = `0 0 25px ${borderColor}, 0 0 40px rgba(${parseInt(borderColor.slice(1,3), 16)}, ${parseInt(borderColor.slice(3,5), 16)}, ${parseInt(borderColor.slice(5,7), 16)}, 0.3)`;
+            menu.style.boxShadow = `0 0 0 4px #000, 0 0 0 7px ${borderColor}`;
             menu.style.backgroundColor = `rgba(${parseInt(borderColor.slice(1,3), 16) * 0.1}, ${parseInt(borderColor.slice(3,5), 16) * 0.1}, ${parseInt(borderColor.slice(5,7), 16) * 0.1}, 0.95)`;
 
 
@@ -5258,7 +3991,7 @@
 
             optionsContainer.innerHTML = `
                 <div class="upgrade-selection-header">
-                    <div id="upgrade-selection-title" style="color: ${textColor}; text-shadow: 0 0 10px ${textColor};">${titleText}</div>
+                    <div id="upgrade-selection-title" style="color: ${textColor}; text-shadow: 3px 3px 0 #000;">${titleText}</div>
                     <div id="upgrade-selection-subtitle">${subtitleText}</div>
                 </div>
                 <div class="upgrade-selection-options"></div>
@@ -5302,7 +4035,7 @@
                     { type: 'basic', id: 'experience', name: '+EXP. EXTRA', description: '<br> Aumenta o multiplicador de XP em 1x por escolha, até o máximo de 5x.<br>' }
                 ];
 
-                const availableBasicOptions = basicOptions.filter(option => option.id !== 'experience' || (player.extraExpBonus || 0) < 4);
+                const availableBasicOptions = filterAvailableBasicUpgrades(basicOptions, player);
                 const specialOptions = [];
                 const usedUpgradeIds = new Set();
                 for (const abilityName in player.specialAbilities) {
@@ -5395,7 +4128,7 @@
                 optionDiv.style.color = '#FFFFFF';
                 optionDiv.style.backgroundColor = 'rgba(16, 20, 34, 0.95)';
                 optionDiv.style.textShadow = 'none';
-                optionDiv.style.boxShadow = '0 0 12px rgba(0, 0, 0, 0.14)';
+                optionDiv.style.boxShadow = '6px 6px 0 rgba(0, 0, 0, 0.6)';
                 optionDiv.style.setProperty('--upgrade-hover-color', hoverColor);
 
                 if (abilityColor === '#000000') {
@@ -5403,7 +4136,7 @@
                 }
 
                 const abilityNameBackground = 'rgba(255,255,255,0.05)';
-                const abilityNameStyle = `${getAbilityTextStyle(upgrade.id)} font-size: 12px; padding: 5px 10px; border-radius: 12px; background: ${abilityNameBackground};`;
+                const abilityNameStyle = `${getAbilityTextStyle(upgrade.id)} font-size: 12px; padding: 5px 10px; border-radius: 0; background: ${abilityNameBackground};`;
                 const footerColor = 'rgba(255, 255, 255, 0.08)';
                 optionDiv.innerHTML = `
                     <div class="upgrade-option-head">
@@ -5466,6 +4199,7 @@
                 if (gs.repairPulseEndTime) gs.repairPulseEndTime += pauseDuration;
                 if (gs.repairDamageReductionEndTime) gs.repairDamageReductionEndTime += pauseDuration;
                 if (gs.asteroidEndTime) gs.asteroidEndTime += pauseDuration;
+                if (gs.temporalDilatorEndTime) gs.temporalDilatorEndTime += pauseDuration;
 
                 player._gadgetMenuPauseStartTime = null;
             });
@@ -5474,7 +4208,7 @@
         function hideUpgradeSelectionMenu() {
             debugLog('hideUpgradeSelectionMenu called.');
             document.getElementById('upgrade-selection-menu').style.display = 'none';
-            resumeAllPlayersGadgetTimers();
+            Game.resume();
             upgradingPlayer = null;
             upgradeSelectionMenuVisible = false;
             currentActiveMenu = null; // Clear active menu
@@ -5488,14 +4222,14 @@
                 zap: '#1F4C9A',
                 laser_slash: '#39FF7A',
                 gravitational_orb: '#FF8C00',
-                letal_shot: '#FF7BCB',
-                tactic_boomerang: '#8B4513',
+                lethal_shot: '#FF7BCB',
+                tactical_boomerang: '#8B4513',
                 // fallback if new abilities are added
                 default: '#40E0D0'
             };
 
             const legendaryColor = '#FFD700';
-            const legendaryList = ['venom','ricochet_bullets','speedy_trigger','potencializador','bomb_shots','clone_shots'];
+            const legendaryList = ['venom','ricochet_bullets','speedy_trigger','potentializer','bomb_shots','clone_shots'];
             if (legendaryList.includes(abilityName)) return legendaryColor;
             return specialColors[abilityName] || specialColors.default;
         }
@@ -5524,19 +4258,19 @@
         }
 
         function getAbilityTextStyle(abilityName) {
-            // Slightly thinner outline shadows (-0.6px) for cleaner text contours
+            // 1px hard outline keeps small pixel text readable
             if (abilityName === 'gravitational_orb') {
-                return 'color: #FF8C00; text-shadow: -0.6px -0.6px 0 #331800, 0.6px -0.6px 0 #331800, -0.6px 0.6px 0 #331800, 0.6px 0.6px 0 #331800;';
+                return 'color: #FF8C00; text-shadow: -1px -1px 0 #331800, 1px -1px 0 #331800, -1px 1px 0 #331800, 1px 1px 0 #331800;';
             }
-            if (abilityName === 'tactic_boomerang') {
-                return 'color: #8B4513; text-shadow: -0.6px -0.6px 0 #4C2B16, 0.6px -0.6px 0 #4C2B16, -0.6px 0.6px 0 #4C2B16, 0.6px 0.6px 0 #4C2B16;';
+            if (abilityName === 'tactical_boomerang') {
+                return 'color: #8B4513; text-shadow: -1px -1px 0 #4C2B16, 1px -1px 0 #4C2B16, -1px 1px 0 #4C2B16, 1px 1px 0 #4C2B16;';
             }
             if (abilityName === 'tornado_grenade') {
-                return 'color: #D3D3D3; text-shadow: -0.6px -0.6px 0 #555555, 0.6px -0.6px 0 #555555, -0.6px 0.6px 0 #555555, 0.6px 0.6px 0 #555555;';
+                return 'color: #D3D3D3; text-shadow: -1px -1px 0 #555555, 1px -1px 0 #555555, -1px 1px 0 #555555, 1px 1px 0 #555555;';
             }
             const color = getAbilityColor(abilityName);
             const borderColor = darkenHex(color, 0.35);
-            return `color: ${color}; text-shadow: -0.6px -0.6px 0 ${borderColor}, 0.6px -0.6px 0 ${borderColor}, -0.6px 0.6px 0 ${borderColor}, 0.6px 0.6px 0 ${borderColor};`;
+            return `color: ${color}; text-shadow: -1px -1px 0 ${borderColor}, 1px -1px 0 ${borderColor}, -1px 1px 0 ${borderColor}, 1px 1px 0 ${borderColor};`;
         }
 
         function getGadgetTextStyle(gadgetName) {
@@ -5547,12 +4281,12 @@
             };
             const color = gadgetColors[gadgetName] || '#FFFFFF';
             const borderColor = darkenHex(color, 0.35);
-            return `color: ${color}; text-shadow: -0.6px -0.6px 0 ${borderColor}, 0.6px -0.6px 0 ${borderColor}, -0.6px 0.6px 0 ${borderColor}, 0.6px 0.6px 0 ${borderColor};`;
+            return `color: ${color}; text-shadow: -1px -1px 0 ${borderColor}, 1px -1px 0 ${borderColor}, -1px 1px 0 ${borderColor}, 1px 1px 0 ${borderColor};`;
         }
 
         function getAbilityTextOutlineStyle(color) {
             const borderColor = darkenHex(color, 0.35);
-            return `color: ${color}; text-shadow: -0.6px -0.6px 0 ${borderColor}, 0.6px -0.6px 0 ${borderColor}, -0.6px 0.6px 0 ${borderColor}, 0.6px 0.6px 0 ${borderColor};`;
+            return `color: ${color}; text-shadow: -1px -1px 0 ${borderColor}, 1px -1px 0 ${borderColor}, -1px 1px 0 ${borderColor}, 1px 1px 0 ${borderColor};`;
         }
 
         function colorizeAbilityDescriptionText(html, color) {
@@ -5589,7 +4323,7 @@
                 ability.interval = hasSpeedyTrigger
                     ? Math.max(1000, ability.originalInterval - 1000)
                     : ability.originalInterval;
-            } else if (abilityType === 'tactic_boomerang') {
+            } else if (abilityType === 'tactical_boomerang') {
                 ability.projectileCount = Math.max(1, ability.level);
                 ability.interval = hasSpeedyTrigger
                     ? Math.max(1000, ability.originalInterval - 1000)
@@ -5624,20 +4358,20 @@
             if (!targetPlayer) return;
 
             if (type === 'damage') {
-                targetPlayer.damage += 5; // Damage per Level to 5
+                targetPlayer.damage += BALANCE.upgrades.damage;
             } else if (type === 'experience') {
-                if ((targetPlayer.extraExpBonus || 0) >= 4) return;
+                if ((targetPlayer.extraExpBonus || 0) >= BALANCE.upgrades.maxExtraExpBonus) return;
                 targetPlayer.extraExpBonus = (targetPlayer.extraExpBonus || 0) + 1;
             } else if (type === 'projectile') {
-                // No more level limit for +1 PROJECTILE
+                if (targetPlayer.projectileCount >= MAX_PROJECTILES_PER_VOLLEY) return;
                 targetPlayer.projectileCount += 1;
             } else if (type === 'speed') {
-                targetPlayer.speed += 0.5;
-                targetPlayer.projectileSpeedMultiplier += 0.5;
-                targetPlayer.shotInterval = Math.max(16, targetPlayer.shotInterval - 25);
-            } else if (type === 'ammo' || type === 'health') {
-                targetPlayer.maxAmmo += 4;
-                targetPlayer.ammo = Math.min(targetPlayer.maxAmmo, targetPlayer.ammo + 4);
+                targetPlayer.speed += BALANCE.upgrades.moveSpeed;
+                targetPlayer.projectileSpeedMultiplier += BALANCE.upgrades.projectileSpeedMultiplier;
+                targetPlayer.shotInterval = Math.max(BALANCE.upgrades.minShotInterval, targetPlayer.shotInterval - BALANCE.upgrades.shotIntervalReduction);
+            } else if (type === 'ammo') {
+                targetPlayer.maxAmmo += BALANCE.upgrades.ammo;
+                targetPlayer.ammo = Math.min(targetPlayer.maxAmmo, targetPlayer.ammo + BALANCE.upgrades.ammo);
             }
             targetPlayer.updateSpecialAbilityDamages(); // Recalculate damage after player's base damage or projectile speed increases
             updateUI();
@@ -5647,16 +4381,17 @@
             if (!targetPlayer) return;
 
             const ability = targetPlayer.specialAbilities[type];
+            let wasFirstUnlock = false;
             if (ability && ability.level < ability.maxLevel) {
-                const wasFirstUnlock = ability.level === 0;
+                wasFirstUnlock = ability.level === 0;
                 ability.level += 1;
 
-                if (wasFirstUnlock && targetPlayer.legendaryAbilitiesLevels.potencializador > 0) {
-                    const maxPotentializadorBonus = 10 * Object.keys(targetPlayer.specialAbilities).length;
-                    if (!targetPlayer.potentializadorUnlockedAbilityIds?.[type] && (targetPlayer.potentializadorBonusDamage || 0) < maxPotentializadorBonus) {
+                if (wasFirstUnlock && targetPlayer.legendaryAbilitiesLevels.potentializer > 0) {
+                    const maxPotentializerBonus = 10 * Object.keys(targetPlayer.specialAbilities).length;
+                    if (!targetPlayer.potentializerUnlockedAbilityIds?.[type] && (targetPlayer.potentializerBonusDamage || 0) < maxPotentializerBonus) {
                         targetPlayer.damage += 10;
-                        targetPlayer.potentializadorBonusDamage = Math.min(maxPotentializadorBonus, (targetPlayer.potentializadorBonusDamage || 0) + 10);
-                        targetPlayer.potentializadorUnlockedAbilityIds[type] = true;
+                        targetPlayer.potentializerBonusDamage = Math.min(maxPotentializerBonus, (targetPlayer.potentializerBonusDamage || 0) + 10);
+                        targetPlayer.potentializerUnlockedAbilityIds[type] = true;
                     }
                 }
                 
@@ -5675,7 +4410,7 @@
                     if (hasSpeedyTrigger) {
                         ability.interval = Math.max(1000, ability.originalInterval - 1000);
                     }
-                } else if (type === 'letal_shot') {
+                } else if (type === 'lethal_shot') {
                     // Interval stays fixed at 4.2 seconds.
                     if (ability.level === 10) {
                         // TIRO LETAL - Level 10: aumenta a velocidade dos projéteis
@@ -5691,7 +4426,7 @@
                     if (hasSpeedyTrigger) {
                         ability.interval = Math.max(1000, ability.originalInterval - 1000);
                     }
-                } else if (type === 'tactic_boomerang') {
+                } else if (type === 'tactical_boomerang') {
                     ability.projectileCount = Math.max(1, ability.level);
                     // Interval stays fixed at 4.2 seconds after return.
                     if (hasSpeedyTrigger) {
@@ -5748,7 +4483,7 @@
                 } else if (type === 'repair_regen_rate') {
                     choices.repairRegenIntervalReduction = (choices.repairRegenIntervalReduction || 0) + 100;
                 } else if (type === 'repair_efficiency') {
-                    choices.repair_efficiencyBonus = (choices.repair_efficiencyBonus || 0) + 1;
+                    choices.efficiencyBonus = (choices.efficiencyBonus || 0) + 1;
                 }
             } else if (gadgetId === 'asteroid_belt') {
                 if (type === 'asteroid_more_meteors') {
@@ -5773,7 +4508,7 @@
         }
 
         function activateCosmicGadget(player) {
-            if (!player || !player.activeGadget) return;
+            if (!player || !player.activeGadget || player.isDowned) return;
             const gadgetId = player.activeGadget;
             const gadget = COSMIC_GADGETS.find(g => g.id === gadgetId);
             if (!gadget) return;
@@ -5838,7 +4573,7 @@
             } else if (gadgetId === 'repair') {
                 const instantHealBonus = (player.gadgetUpgradeChoices.repair?.instantHealBonus) || 0;
                 const regenReduction = (player.gadgetUpgradeChoices.repair?.repairRegenIntervalReduction) || 0;
-                const efficiencyBonus = (player.gadgetUpgradeChoices.repair?.repair_efficiencyBonus) || 0;
+                const efficiencyBonus = (player.gadgetUpgradeChoices.repair?.efficiencyBonus) || 0;
 
                 player.gadgetState.repairPulseActive = true;
                 player.gadgetState.repairPulseEndTime = now + 3200;
@@ -5886,178 +4621,11 @@
             updateUI();
         }
 
+        // A newly unlocked ability fires on the next update, through the same path
+        // as every later activation (which builds complete effects and projectiles)
         function activateSpecialAbilityInstantly(player, type) {
-            if (!player || !player.specialAbilities || !player.specialAbilities[type]) return;
-            const now = Date.now();
-            const ability = player.specialAbilities[type];
-            const nearestEnemy = findClosestEnemy(player);
-            const angleToTarget = nearestEnemy ? Math.atan2(nearestEnemy.y - player.y, nearestEnemy.x - player.x) : Math.random() * Math.PI * 2;
-
-            switch (type) {
-                case 'push':
-                    specialEffects.push({
-                        type: 'push',
-                        x: player.x,
-                        y: player.y,
-                        radius: ability.baseRadius || 80,
-                        damage: ability.damage || calculateSpecialAbilityDamage(player, type),
-                        timer: 0,
-                        duration: ability.duration || 1200,
-                        level: ability.level,
-                        player
-                    });
-                    break;
-                case 'plasma_explosion':
-                    projectiles.push({
-                        x: player.x,
-                        y: player.y,
-                        radius: 14,
-                        speed: 6,
-                        angle: angleToTarget,
-                        damage: ability.damage || calculateSpecialAbilityDamage(player, type),
-                        color: '#FF8C00',
-                        type: 'explosive',
-                        isBasicProjectile: false,
-                        player,
-                        enemiesHit: new Set(),
-                        isDuplicate: false,
-                        spawnTime: now,
-                        trailPoints: [],
-                        maxTrailPoints: 8
-                    });
-                    break;
-                case 'letal_shot':
-                    projectiles.push({
-                        x: player.x,
-                        y: player.y,
-                        radius: (14 * GAME_SCALE_FACTOR),
-                        speed: 8 * player.projectileSpeedMultiplier,
-                        angle: angleToTarget,
-                        damage: ability.damage || calculateSpecialAbilityDamage(player, type),
-                        color: '#ff00ff',
-                        type: 'letal_shot',
-                        isBasicProjectile: false,
-                        player,
-                        enemiesHit: new Set(),
-                        pierceCount: 1,
-                        isDuplicate: false,
-                        spawnTime: now,
-                        trailPoints: [],
-                        maxTrailPoints: 8
-                    });
-                    break;
-                case 'zap':
-                    const zapAbilityMaxTargets = ability.maxTargets > 0 ? ability.maxTargets : 4;
-                    const zapSpawnConfig = {
-                        x: player.x,
-                        y: player.y,
-                        radius: (14 * GAME_SCALE_FACTOR),
-                        speed: 8 * player.projectileSpeedMultiplier,
-                        damage: ability.damage || calculateSpecialAbilityDamage(player, type),
-                        color: '#00FFFF',
-                        type: 'zap',
-                        isBasicProjectile: false,
-                        player,
-                        enemiesHit: new Set(),
-                        targetsHitCount: 0,
-                        maxTargets: zapAbilityMaxTargets,
-                        lastHitEnemyId: null,
-                        pierceCount: 0,
-                        trailPoints: [],
-                        maxTrailPoints: 15,
-                        zapAnimationState: 0,
-                        zapCurrentScale: 1,
-                        zapAnimationDirection: 1,
-                        zapRotation: 0,
-                        paralyzeOnHit: ability.level === ability.maxLevel,
-                        homingRange: 140,
-                        homingStrength: 0.2,
-                        maxDistance: Infinity
-                    };
-                    projectiles.push({ ...zapSpawnConfig, angle: angleToTarget, primaryTargetId: nearestEnemy ? nearestEnemy.id : null, isDuplicate: false });
-                    if (ability.level === ability.maxLevel) {
-                        projectiles.push({ ...zapSpawnConfig, angle: normalizeAngle(angleToTarget + Math.PI), primaryTargetId: null, isDuplicate: true });
-                    }
-                    break;
-                case 'tactic_boomerang':
-                    projectiles.push({
-                        x: player.x,
-                        y: player.y,
-                        radius: 18,
-                        speed: 7.5, // Increased by 50%
-                        angle: angleToTarget,
-                        damage: ability.damage || calculateSpecialAbilityDamage(player, type),
-                        color: '#DAA520',
-                        type: 'tactic_boomerang',
-                        isBasicProjectile: false,
-                        player,
-                        enemiesHit: new Set(),
-                        pierceCount: 1,
-                        isDuplicate: false,
-                        spawnTime: now,
-                        trailPoints: [],
-                        maxTrailPoints: 6,
-                        rotation: 0,
-                        maxDistance: ability.baseDistance || 300,
-                        returning: false,
-                        initialX: player.x,
-                        initialY: player.y,
-                        pushOnHit: ability.level === ability.maxLevel,
-                        explodeOnHit: ability.level === ability.maxLevel
-                    });
-                    break;
-                case 'tornado_grenade':
-                    specialEffects.push({
-                        type: 'tornado_grenade',
-                        x: player.x,
-                        y: player.y,
-                        radius: ability.baseRadius || 90,
-                        damage: ability.damage || calculateSpecialAbilityDamage(player, type),
-                        timer: 0,
-                        duration: ability.duration || 3500,
-                        player,
-                        damageInterval: ability.damageInterval || 180,
-                        lastDamageTime: now,
-                        hitEnemies: new Set(),
-                        level: ability.level
-                    });
-                    break;
-                case 'gravitational_orb':
-                    specialEffects.push({
-                        type: 'gravitational_orb',
-                        player,
-                        angle: Math.random() * Math.PI * 2,
-                        orbitRadius: ability.orbitRadius,
-                        angularVelocity: ability.angularVelocity,
-                        radius: (28 * GAME_SCALE_FACTOR) * (1 + ability.level * 0.03),
-                        damage: ability.damage || calculateSpecialAbilityDamage(player, type),
-                        damageInterval: ability.damageInterval,
-                        lastDamageTime: now,
-                        timer: 0,
-                        duration: 4200 + ability.level * 180,
-                        shotTimer: now,
-                        shotInterval: ability.level === ability.maxLevel ? ability.shotInterval : 0,
-                        maxLevel: ability.maxLevel
-                    });
-                    break;
-                case 'laser_slash':
-                    specialEffects.push({
-                        type: 'laser_slash',
-                        player,
-                        angle: angleToTarget,
-                        range: ability.range,
-                        arcWidth: ability.arcWidth,
-                        damage: ability.damage || calculateSpecialAbilityDamage(player, type),
-                        timer: 0,
-                        duration: 260,
-                        damageInterval: ability.damageInterval,
-                        lastDamageTime: now,
-                        maxLevel: ability.maxLevel
-                    });
-                    break;
-                default:
-                    break;
-            }
+            const ability = player?.specialAbilities?.[type];
+            if (ability) ability.timer = ability.interval;
         }
 
         const LEGENDARY_ABILITIES = [ // Renamed from legendaryAbilities to LEGENDARY_ABILITIES to avoid conflict if already defined in main script scope
@@ -6076,7 +4644,7 @@
                 maxLevel: 1 // Only one level
             },
             {
-                id: 'potencializador',
+                id: 'potentializer',
                 name: 'POTENCIALIZADOR',
                 displayName: 'POTENCIALIZADOR',
                 description: '<br> Cada habilidade especial nova que você desbloqueia pela primeira vez concede +10 de dano, acumulando esse bônus até o limite de todas as habilidades do jogo.<br>',
@@ -6124,8 +4692,8 @@
                 // ...
             },
             {
-                id: 'tactic_boomerang',
-                name: 'tactic_boomerang', // Internal name
+                id: 'tactical_boomerang',
+                name: 'tactical_boomerang', // Internal name
                 displayName: 'BUMERANGUE TÁTICO',
                 description: '<br><b>DANO:</b> na ida e na volta.<br><b>ESPERA:</b> 4.2s.<br>Lança bumerangues que retornam ao jogador após causar dano na ida e na volta.<br><b>PODER X:</b> os inimigos atingidos são empurrados e geram explosões ao redor.<br>',
                 // ...
@@ -6145,8 +4713,8 @@
                 // ...
             },
             {
-                id: 'letal_shot',
-                name: 'letal_shot', // Internal name
+                id: 'lethal_shot',
+                name: 'lethal_shot', // Internal name
                 displayName: 'TIRO LETAL',
                 description: '<br><b>DANO:</b> projétil perfurante.<br><b>ESPERA:</b> 4.2s.<br>Dispara um tiro perfurante que atravessa inimigos e cura 1 de vida por alvo atingido, com +1 de cura a cada nível.<br><b>PODER X:</b> dispara 3 tiros adicionais em direções cardeais.<br>',
                 // ...
@@ -6297,11 +4865,7 @@
         }
 
         function getGadgetCooldownMs(gadgetId) {
-            if (gadgetId === 'impulse') return 3000;
-            if (gadgetId === 'repair') return 20000;
-            if (gadgetId === 'asteroid_belt') return 13500;
-            if (gadgetId === 'temporal_dilator') return 22000;
-            return 12000;
+            return BALANCE.gadgetCooldownMs[gadgetId] || BALANCE.defaultGadgetCooldownMs;
         }
 
         function getTemporalDilatorSpeedMultiplier() {
@@ -6397,34 +4961,85 @@
                 targetPlayer.trailEnabled = true;
                 targetPlayer.trailDuration = 3000; // Fixed 3 seconds
             } else if (type === 'ricochet_bullets') {
-                targetPlayer.ricochet_bulletsEnabled = true;
+                targetPlayer.ricochetBulletsEnabled = true;
             } else if (type === 'speedy_trigger') {
                 resetSpeedyTriggerBonuses(targetPlayer);
                 targetPlayer.maxAmmo += 10;
                 targetPlayer.ammo = Math.min(targetPlayer.maxAmmo, targetPlayer.ammo + 10);
 
             } else if (type === 'bomb_shots') {
-                targetPlayer.bomb_shotsEnabled = true;
+                targetPlayer.bombShotsEnabled = true;
             } else if (type === 'clone_shots') {
-                targetPlayer.clone_shotsEnabled = true;
             }
             targetPlayer.updateSpecialAbilityDamages(); // Recalculate damage after legendary levels might affect it
             updateUI();
         }
 
         // Modified endGameSession to accept type of session end
-        function endGameSession(type) {
-            debugLog(`endGameSession called with type: ${type}`);
+        // Effects that follow their owner and must stop when the owner is downed
+        const OWNER_BOUND_EFFECTS = ['gadget_impulse', 'gadget_repair', 'asteroid_belt', 'temporal_dilator', 'gravitational_orb', 'laser_slash'];
+
+        // Solo: running out of health ends the match. Co-op: the player is downed
+        // and the match is lost only when everyone is down.
+        function onPlayerHealthDepleted(player) {
+            if (players.length < 2) {
+                endGameSession('defeat');
+                return;
+            }
+            player.isDowned = true;
+            player.reviveProgress = 0;
+            player.timesDowned++;
+            player.invincible = false;
+            player.invincibleOverrideMs = 0;
+            Object.assign(player.status, { paralyzed: false, slowed: false, poisoned: false, pushVelocityX: 0, pushVelocityY: 0 });
+            Object.keys(player.gadgetState).forEach((key) => {
+                if (typeof player.gadgetState[key] === 'boolean') player.gadgetState[key] = false;
+            });
+            player.boomerangLaunchQueue = [];
+            specialEffects = specialEffects.filter((effect) => !(effect.player === player && OWNER_BOUND_EFFECTS.includes(effect.type)));
+            if (players.every((other) => other.isDowned)) {
+                endGameSession('defeat');
+                return;
+            }
+            updateUI();
+        }
+
+        function revivePlayer(player, partner) {
+            player.isDowned = false;
+            player.reviveProgress = 0;
+            player.health = Math.ceil(player.maxHealth * BALANCE.coop.reviveHealthFraction);
+            player.invincible = true;
+            player.invincibleTimer = 0;
+            player.invincibleOverrideMs = BALANCE.coop.reviveInvulnerabilityMs;
+            if (player.pendingKillHeal) {
+                player.pendingKillHeal = false;
+                player.health = Math.min(player.maxHealth, player.health + BALANCE.killHeal.amount);
+            }
+            partner.revivesGiven++;
+            updateUI();
+        }
+
+        function updateCoopRevive(deltaTime) {
             for (const player of players) {
-                if (!player) continue;
-                resetSpeedyTriggerBonuses(player);
+                if (!player.isDowned) continue;
+                const partner = players.find((other) => other !== player && !other.isDowned &&
+                    distance(player.x, player.y, other.x, other.y) <= BALANCE.coop.reviveRadius);
+                if (!partner) {
+                    player.reviveProgress = 0;
+                    continue;
+                }
+                player.reviveProgress += deltaTime;
+                if (player.reviveProgress >= BALANCE.coop.reviveMs) revivePlayer(player, partner);
             }
-            gameRunning = false;
-            if (gameTimerIntervalId) {
-                clearInterval(gameTimerIntervalId); // Stop the timer when game ends
-                gameTimerIntervalId = null;
-            }
-            displayFinalStats(type);
+        }
+
+        function setDownedHud(panelId, nameId, player) {
+            document.getElementById(nameId).textContent = player.isDowned ? `${player.name} (CAÍDO)` : player.name;
+            document.getElementById(panelId).classList.toggle('player-downed', player.isDowned);
+        }
+
+        function endGameSession(type) {
+            Game.end(type);
         }
 
         // Modified displayFinalStats to use sessionEndT
@@ -6440,15 +5055,15 @@
             if (sessionEndType === 'defeat') {
                 finalScreenTitle.textContent = 'GAME OVER';
                 finalScreenTitle.style.color = '#B22222'; /* Firebrick red */
-                finalScreenTitle.style.textShadow = '0 0 5px #B22222';
+                finalScreenTitle.style.textShadow = '4px 4px 0 #B22222';
             } else if (sessionEndType === 'victory') {
                 finalScreenTitle.textContent = 'FIM DE JOGO'; // Changed to FIM DE JOGO
                 finalScreenTitle.style.color = '#00FF00'; /* Green */
-                finalScreenTitle.style.textShadow = '0 0 5px #00FF00';
+                finalScreenTitle.style.textShadow = '4px 4px 0 #0A6B0A';
             } else if (sessionEndType === 'end_session') {
                 finalScreenTitle.textContent = 'SESSÃO ENCERRADA';
                 finalScreenTitle.style.color = '#FFD700'; /* Gold */
-                finalScreenTitle.style.textShadow = '0 0 5px #FFD700';
+                finalScreenTitle.style.textShadow = '4px 4px 0 #7A4A00';
             }
 
 
@@ -6498,10 +5113,11 @@
                 playerStatsDiv.innerHTML = `
                     <h3>${escapeHTML(player.name.toUpperCase())}</h3>
                     <div>NÍVEL ATINGIDO: ${player.level}</div>
-                    <div>DANO: ${player.damage}${(player.potentializadorBonusDamage || 0) > 0 ? ` (+${player.potentializadorBonusDamage})` : ''}</div>
+                    <div>DANO: ${player.damage}${(player.potentializerBonusDamage || 0) > 0 ? ` (+${player.potentializerBonusDamage})` : ''}</div>
                     <div>VELOCIDADE: ${player.speed.toFixed(1)}</div>
                     <div>VELOCIDADE DE TIRO: ${getShotsPerSecondText(player)}</div>
                     <div>INIMIGOS DERROTADOS: ${player.kills}</div>
+                    ${players.length > 1 ? `<div>VEZES ABATIDO: ${player.timesDowned}</div><div>REANIMAÇÕES: ${player.revivesGiven}</div>` : ''}
                     <div class="player-final-abilities">HABILIDADES: ${playerAbilitiesHtml || '<span style="color: #aaa;">Nenhuma</span>'}</div>
                 `;
                 finalPlayerStatsContainer.appendChild(playerStatsDiv);
@@ -6513,14 +5129,14 @@
 
         function showPauseMenu() {
             debugLog('showPauseMenu called.');
-            gamePaused = true;
+            Game.pause();
             document.getElementById('pause-menu').style.display = 'flex';
             hideGameUI();
         }
 
         function hidePauseMenu() {
             debugLog('hidePauseMenu called.');
-            gamePaused = false;
+            Game.resume();
             document.getElementById('pause-menu').style.display = 'none';
             showGameUI();
         }
@@ -6553,6 +5169,7 @@
         window.onload = () => {
             debugLog('Window loaded. Showing title screen.');
             showTitleScreen();
+            initPlayerPreviews();
             // Ensure initial volume is set for all audio elements
             const initialVolume = musicVolumeSlider.value;
             mainMenuMusic.volume = initialVolume;

@@ -1366,3 +1366,9 @@ body.high-contrast .ammo-bar {
     border: 2px solid #FFFFFF !important;
     box-shadow: none !important;
 }
+
+/* Co-op: HUD of a downed player */
+.player-downed {
+    opacity: 0.55;
+    filter: grayscale(1);
+}

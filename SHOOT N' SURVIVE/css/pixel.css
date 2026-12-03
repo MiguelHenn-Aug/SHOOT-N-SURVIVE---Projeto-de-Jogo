@@ -1,0 +1,246 @@
+/* ===== Camada de PIXEL ART =====
+   Carregada depois de style.css. Cantos retos, sombras duras, cores em faixas
+   e animacoes em degraus. As sombras ficam sob body:not(.high-contrast) para o
+   modo de alto contraste continuar valendo. */
+
+*, *::before, *::after {
+    border-radius: 0 !important;
+    backdrop-filter: none !important;
+}
+
+body, body button, body input, body .menu-title, body .info-text {
+    font-family: 'Press Start 2P', monospace !important;
+}
+
+body {
+    background: linear-gradient(to bottom, #000000 0 34%, #0B0614 34% 67%, #201927 67% 100%);
+}
+
+canvas, img { image-rendering: pixelated; }
+
+/* ---------- titulos ---------- */
+body:not(.high-contrast) .menu-title {
+    text-shadow: 3px 3px 0 #003B46, 5px 5px 0 #000 !important;
+    font-size: 24px;
+    line-height: 1.4;
+}
+body:not(.high-contrast) #how-to-play-menu .menu-title { text-shadow: 3px 3px 0 #003B46, 5px 5px 0 #000 !important; }
+body:not(.high-contrast) #title { text-shadow: 4px 4px 0 #005A66, 7px 7px 0 #000 !important; }
+body:not(.high-contrast) #upgrade-selection-subtitle,
+body:not(.high-contrast) .how-to-play-content h3,
+body:not(.high-contrast) .highlight-key,
+body:not(.high-contrast) .highlight-number,
+body:not(.high-contrast) .highlight-exp,
+body:not(.high-contrast) .highlight-ability,
+body:not(.high-contrast) .highlight-final {
+    text-shadow: 2px 2px 0 #000 !important;
+}
+.info-text { font-size: 9px; line-height: 1.8; }
+.how-to-play-content p, .how-to-play-content li { font-size: 10px; line-height: 1.9; }
+.how-to-play-content h3 { font-size: 13px; line-height: 1.6; }
+
+#title-screen-text { animation: titleGlow 1.6s steps(1) infinite !important; }
+@keyframes titleGlow {
+    0%, 100% { transform: translateY(0); }
+    25% { transform: translateY(-3px); }
+    50% { transform: translateY(-6px); }
+    75% { transform: translateY(-3px); }
+}
+#press-any-key-text { animation: pulseText 1s steps(1) infinite !important; }
+@keyframes pulseText {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+
+/* ---------- tela de titulo ---------- */
+#title-screen {
+    border: 6px solid #12233F;
+    box-shadow: inset 0 0 0 6px #050B16;
+}
+#title-screen::before {
+    background:
+        linear-gradient(#FFF, #FFF) 10% 20% / 6px 6px no-repeat,
+        linear-gradient(#FFF, #FFF) 23% 63% / 3px 3px no-repeat,
+        linear-gradient(#8FEFFF, #8FEFFF) 48% 12% / 6px 6px no-repeat,
+        linear-gradient(#FFF, #FFF) 66% 18% / 3px 3px no-repeat,
+        linear-gradient(#FF8BF7, #FF8BF7) 82% 72% / 6px 6px no-repeat,
+        linear-gradient(#FFF, #FFF) 14% 82% / 3px 3px no-repeat,
+        linear-gradient(#FFF, #FFF) 78% 36% / 3px 3px no-repeat,
+        linear-gradient(#FFD700, #FFD700) 37% 88% / 3px 3px no-repeat,
+        linear-gradient(#FFF, #FFF) 92% 10% / 6px 6px no-repeat,
+        linear-gradient(#FFF, #FFF) 5% 48% / 3px 3px no-repeat,
+        linear-gradient(#FFF, #FFF) 58% 78% / 3px 3px no-repeat,
+        linear-gradient(#8FEFFF, #8FEFFF) 31% 38% / 3px 3px no-repeat,
+        radial-gradient(circle at 25% 30%, rgba(107, 236, 255, 0.16) 0 6%, rgba(107, 236, 255, 0.08) 6% 13%, transparent 13%),
+        radial-gradient(circle at 70% 40%, rgba(255, 92, 228, 0.14) 0 5%, rgba(255, 92, 228, 0.07) 5% 12%, transparent 12%),
+        radial-gradient(circle at 50% 66%, rgba(151, 98, 255, 0.12) 0 8%, rgba(151, 98, 255, 0.06) 8% 16%, transparent 16%);
+}
+
+/* ---------- menus ---------- */
+#main-menu {
+    background: repeating-linear-gradient(45deg, #0B1720 0 6px, #132533 6px 17px);
+    animation: backgroundPan 30s steps(150) infinite alternate;
+}
+#music-menu { background: #14001E; }
+#game-over { background: #0C1730; border: 4px solid #5FCDFF; }
+#confirm-end-session-menu { background: #070E26; border: 4px solid #66DDFF; }
+body:not(.high-contrast) .overlay:not(#title-screen) {
+    box-shadow: inset 0 0 0 4px #000, inset 0 0 0 8px rgba(155, 52, 255, 0.45) !important;
+}
+body:not(.high-contrast) #game-over,
+body:not(.high-contrast) #confirm-end-session-menu,
+body:not(.high-contrast) #pause-menu,
+body:not(.high-contrast) #how-to-play-menu,
+body:not(.high-contrast) #music-menu,
+body:not(.high-contrast) #player-image-menu {
+    box-shadow: 0 0 0 4px #000, 10px 10px 0 4px rgba(0, 0, 0, 0.55) !important;
+}
+body:not(.high-contrast) #confirm-end-session-menu h2 { text-shadow: 3px 3px 0 #000 !important; font-size: 26px; line-height: 1.4; }
+#final-screen-title { background: none; color: #69D9FF; font-size: 40px; line-height: 1.3; }
+
+/* ---------- botoes ---------- */
+.menu-option, .menu-button, .back-button, #pause-button, #back-to-main-from-final-screen,
+#equip-apply, .ability-select-btn {
+    border-width: 3px !important;
+    transition: transform 0.1s steps(2) !important;
+}
+body:not(.high-contrast) .menu-option,
+body:not(.high-contrast) .menu-button,
+body:not(.high-contrast) .back-button,
+body:not(.high-contrast) #pause-button,
+body:not(.high-contrast) #back-to-main-from-final-screen,
+body:not(.high-contrast) #equip-apply {
+    text-shadow: 2px 2px 0 #000 !important;
+    box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.18), inset 0 -3px 0 rgba(0, 0, 0, 0.45), 4px 4px 0 #000 !important;
+}
+.menu-option:hover, .menu-option.selected,
+.menu-button:hover:not(:disabled), .menu-button.selected:not(:disabled),
+.back-button:hover:not(:disabled), .back-button.selected:not(:disabled),
+#pause-button:hover, #pause-button.selected,
+#back-to-main-from-final-screen:hover, #back-to-main-from-final-screen.selected {
+    transform: translate(-2px, -2px) !important;
+}
+body:not(.high-contrast) .menu-option:hover,
+body:not(.high-contrast) .menu-option.selected,
+body:not(.high-contrast) .menu-button:hover:not(:disabled),
+body:not(.high-contrast) .menu-button.selected:not(:disabled),
+body:not(.high-contrast) .back-button:hover:not(:disabled),
+body:not(.high-contrast) .back-button.selected:not(:disabled),
+body:not(.high-contrast) #pause-button:hover,
+body:not(.high-contrast) #pause-button.selected,
+body:not(.high-contrast) #back-to-main-from-final-screen:hover,
+body:not(.high-contrast) #back-to-main-from-final-screen.selected {
+    box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.3), inset 0 -3px 0 rgba(0, 0, 0, 0.45), 6px 6px 0 #000, 0 0 0 3px #FFFFFF !important;
+}
+body:not(.high-contrast) .menu-button:disabled { box-shadow: none !important; }
+.menu-option:active, .menu-button:active:not(:disabled) { transform: translate(2px, 2px) !important; }
+.ability-select-btn:hover { transform: translateY(-2px); }
+#equip-p1:not(.selected):hover, #equip-p2:not(.selected):hover,
+#equip-p1.selected, #equip-p2.selected,
+#equip-p1.selected:hover, #equip-p2.selected:hover {
+    transform: translateY(-3px) !important;
+}
+
+/* ---------- melhorias ---------- */
+#upgrade-selection-menu .upgrade-option-item {
+    border-width: 4px;
+    transition: transform 0.1s steps(2);
+}
+#upgrade-selection-menu .upgrade-option-item:hover,
+#upgrade-selection-menu .upgrade-option-item.selected {
+    transform: translateY(-8px);
+    border-width: 4px !important;
+    outline: 4px solid #FFFFFF;
+}
+body:not(.high-contrast) .upgrade-option-item.legendary { box-shadow: 0 0 0 4px #000, 0 0 0 8px #FFD700 !important; }
+body:not(.high-contrast) .upgrade-option-item.power-x-glow:not(.legendary) { box-shadow: 0 0 0 4px #000, 0 0 0 7px #E0E0E0 !important; }
+#upgrade-selection-menu .upgrade-option-item .ability-name { box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.35); }
+.upgrade-option-item.flip-in { animation: cardFlipIn 0.22s steps(5) forwards; }
+
+/* ---------- HUD ---------- */
+#game-ui, #game-ui-right, #center-stats { border-width: 3px; }
+body:not(.high-contrast) #game-ui,
+body:not(.high-contrast) #game-ui-right,
+body:not(.high-contrast) #center-stats {
+    box-shadow: inset 0 0 0 3px #000, 5px 5px 0 rgba(0, 0, 0, 0.6) !important;
+}
+.health-bar, .exp-bar, .ammo-bar, .gadget-cooldown-container { border: 2px solid #000; }
+body:not(.high-contrast) .health-bar,
+body:not(.high-contrast) .exp-bar,
+body:not(.high-contrast) .ammo-bar,
+body:not(.high-contrast) .gadget-cooldown-container {
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35) !important;
+}
+.health-fill, .exp-fill, .ammo-fill, .gadget-cooldown-container > div {
+    background-image: repeating-linear-gradient(90deg, transparent 0 7px, rgba(0, 0, 0, 0.4) 7px 9px);
+    box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.4);
+    transition: width 0.2s steps(5) !important;
+}
+.ability-icon { border: 2px solid #000; }
+
+/* ---------- personalizacao e campos ---------- */
+.image-preview {
+    width: 48px;
+    height: 48px;
+    border: none !important;
+    box-shadow: none !important;
+}
+.image-preview.player1-border { filter: drop-shadow(3px 3px 0 #004C55); }
+.image-preview.player2-border { filter: drop-shadow(3px 3px 0 #3A003A); }
+.file-input, .name-input { border-width: 3px; }
+body:not(.high-contrast) .file-input,
+body:not(.high-contrast) .name-input,
+body:not(.high-contrast) .player-image-section {
+    box-shadow: 4px 4px 0 #000 !important;
+}
+input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 12px;
+    background: #14001E;
+    border: 3px solid #FFD700;
+}
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 24px;
+    background: #FFD700;
+    border: 3px solid #000;
+    cursor: pointer;
+}
+input[type="range"]::-moz-range-thumb {
+    width: 12px;
+    height: 18px;
+    background: #FFD700;
+    border: 3px solid #000;
+    border-radius: 0;
+    cursor: pointer;
+}
+.persist-option input[type="checkbox"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    background: #000;
+    border: 3px solid #00FFFF;
+    cursor: pointer;
+}
+.persist-option input[type="checkbox"]:checked {
+    background: #2EEC15;
+    box-shadow: inset 0 0 0 3px #000;
+}
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track { background: #0B0614; }
+::-webkit-scrollbar-thumb { background: #49C8FF; border: 3px solid #0B0614; }
+
+.file-input::file-selector-button {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 9px;
+    padding: 6px 8px;
+    margin-right: 8px;
+    background: #0B0614;
+    color: inherit;
+    border: 2px solid currentColor;
+    cursor: pointer;
+}
