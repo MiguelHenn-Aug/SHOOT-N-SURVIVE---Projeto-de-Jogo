@@ -136,7 +136,7 @@ describe('persistencia de configuracoes', () => {
         g.player2CustomName = '';
         assert.deepEqual({ ...g.collectSettings() }, {
             volume: 0.4, musicEnabled: true, player1Name: 'Ana', player2Name: 'ATIRADOR 2',
-            highContrast: false, hudLarge: false, reduceEffects: false
+            highContrast: false, hudLarge: false, reduceEffects: false, sfxVolume: 0.6, sfxEnabled: true
         });
     });
 

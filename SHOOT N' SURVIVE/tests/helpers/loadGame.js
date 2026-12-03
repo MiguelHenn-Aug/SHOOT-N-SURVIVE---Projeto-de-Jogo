@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const SCRIPTS = ['js/balance.js', 'js/pixelart.js', 'js/enemyart.js', 'js/enemy.js', 'js/player.js', 'js/pixelscene.js', 'js/bosses.js', 'js/gameFunctions.js'];
+const SCRIPTS = ['js/balance.js', 'js/sfx.js', 'js/pixelart.js', 'js/enemyart.js', 'js/enemy.js', 'js/player.js', 'js/pixelscene.js', 'js/bosses.js', 'js/fx.js', 'js/gameFunctions.js'];
 
 const noop = function () {};
 
@@ -101,6 +101,9 @@ function loadGame(opts = {}) {
     const epilogue = `
 ;globalThis.__game = {
     Enemy, Player, PixelArt, BossAbilities, BOSS_KITS, getBossKit, makeEnemyPalette, ENEMY_ATTACK_ANIM, BOSS_VISUAL_EXTENT,
+    Sfx, SFX_RECIPES, SFX_LIMITS, getSfxDuration, BOSS_STAGE_SFX, BOSS_SFX_VOICE, BOSS_ARCHETYPES, HitFx, DAMAGE_FX, BossDefeatFx, BOSS_DEFEAT_FX,
+    activateSpecialAbilityInstantly, revivePlayer,
+    get victoryPendingMs() { return victoryPendingMs; },
     get bossHazards() { return bossHazards; }, get enemiesDefeatedThisWave() { return enemiesDefeatedThisWave; }, ENEMY_VISUAL_EXTENT, draw, initBackground, setPersistSettingsEnabled,
     get specialEffects() { return specialEffects; }, get particles() { return particles; },
     set backgroundVariant(v) { backgroundVariant = v; }, updateCoopRevive, activateCosmicGadget, SPECIAL_ABILITIES, LEGENDARY_ABILITIES, COSMIC_GADGETS, Game, startGame, resetGame, endGameSession, controls, BALANCE,

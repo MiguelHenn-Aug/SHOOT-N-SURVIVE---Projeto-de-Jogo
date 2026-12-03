@@ -880,7 +880,7 @@ function getAttackPose(enemy) {
 }
 
 function getEnemyShotColor(enemy) {
-    if (enemy.isBoss) return '#8A2BE2';
+    if (enemy.isBoss) return '#C77DFF';
     if (enemy.enemyClass === 'tanque') return '#FF8C00';
     return enemy.enemyClass === 'fragil' ? '#FFD700' : '#FF4D4D';
 }

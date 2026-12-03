@@ -13,6 +13,8 @@ Arquivos principais:
 - `SHOOT  N' SURVIVE.html`: arquivo HTML principal, com telas, menus, HUD, canvas e carregamento dos scripts.
 - `css/style.css`: visual retro/neon, responsividade, overlays e HUD.
 - `js/balance.js`: tabela central `BALANCE` com os numeros do jogo e `getSpawnBandForWave()`.
+- `js/sfx.js`: efeitos sonoros sintetizados com Web Audio (`SFX_RECIPES`, objeto `Sfx`).
+- `js/fx.js`: reacoes visuais a dano (`HitFx`) e animacoes de derrota dos chefes (`BossDefeatFx`).
 - `js/pixelart.js`: base da pixel art (`PixelArt`): grade de 3 px, primitivas, sprites e cache.
 - `js/pixelscene.js`: desenho da cena (fundo, efeitos, projeteis, drops, textos do mundo).
 - `js/enemyart.js`: paletas por classe e semente, modelos de inimigos e chefes e animacoes de ataque.
@@ -43,8 +45,8 @@ Nao ha script de instalacao nem de build.
 
 - Requisito: Node.js 22+ (testado no 24), sem dependencias externas. O workflow `.github/workflows/tests.yml` (na raiz do repositorio) roda os testes a cada push e pull request.
 - Rodar na pasta do projeto: `npm test` (equivale a `node --test "tests/**/*.test.js"`; a forma `node --test tests/` falha no Node 24).
-- `tests/helpers/loadGame.js` carrega `enemy.js`, `player.js` e `gameFunctions.js` num unico `vm.Script` com DOM falso (Proxy) e expoe internos em `globalThis.__game`. Ao criar novas variaveis/funcoes que os testes precisem, exponha-as no epilogo desse arquivo.
-- Arquivos: `player.test.js`, `enemy.test.js`, `abilities.test.js`, `waves.test.js`, `helpers.test.js`.
+- `tests/helpers/loadGame.js` carrega os scripts do jogo, na ordem do HTML, num unico `vm.Script` com DOM falso (Proxy) e expoe internos em `globalThis.__game`. Ao criar novas variaveis/funcoes que os testes precisem, exponha-as no epilogo desse arquivo.
+- Arquivos: `player.test.js`, `enemy.test.js`, `abilities.test.js`, `waves.test.js`, `helpers.test.js`, `bosses.test.js`, `sfx.test.js`, `fx.test.js`, entre outros em `tests/`.
 - Bugs reais conhecidos ficam como testes `{ todo }` para a suite seguir verde; ao corrigir o bug, transforme o `todo` em teste normal.
 - Debug no navegador: adicione `?debug=1` na URL para ver os logs de `debugLog()`.
 
@@ -55,13 +57,15 @@ Nao ha script de instalacao nem de build.
 A ordem de carregamento no HTML principal e obrigatoria:
 
 1. `js/balance.js`
-2. `js/pixelart.js`
-3. `js/enemyart.js`
-4. `js/enemy.js`
-5. `js/player.js`
-6. `js/pixelscene.js`
-7. `js/bosses.js`
-8. `js/gameFunctions.js`
+2. `js/sfx.js`
+3. `js/pixelart.js`
+4. `js/enemyart.js`
+5. `js/enemy.js`
+6. `js/player.js`
+7. `js/pixelscene.js`
+8. `js/bosses.js`
+9. `js/fx.js`
+10. `js/gameFunctions.js`
 
 `gameFunctions.js` usa classes e funcoes declaradas nos scripts anteriores. Alterar a ordem pode impedir a inicializacao.
 
@@ -243,6 +247,7 @@ Chefes normais aparecem nas ondas divisiveis por 5 e abaixo da onda 50.
 - Dano: `35 + 4 * floor((onda - 1) / 5)`.
 - Velocidade: `(0.945 + onda * 0.015) * 1.25`.
 - Recarga de ataque: 3400 ms.
+- Resistencia: todo chefe (inclusive o Senhor do Caos e o eco) surge com 90% de resistencia a dano e perde 5 pontos a cada 3 segundos, zerando em 54 s (`BALANCE.boss.resistance`). Invocacoes estaticas nao tem. O percentual aparece sob o nome do chefe.
 
 Ao derrotar um chefe normal, o jogador que o eliminou recebe uma subida de nivel adicional pela mecânica de `levelUp()`.
 
@@ -387,6 +392,7 @@ Todas as habilidades especiais podem chegar ao nivel 10. Ao atingir o nivel maxi
 - Mira o chefe mais proximo ou o inimigo visivel mais distante.
 - O projetil perfura inimigos.
 - Tamanho cresce 20% por nivel a partir do nivel 2.
+- Visual: grande agulha rosa (`PixelArt.needleSprite`), com olho, haste fina e ponta clara.
 - Nivel 10: se move 50% mais rapido e dispara tres tiros adicionais em direcoes cardinais.
 
 ### ZAP
@@ -550,6 +556,23 @@ A trilha customizada guarda a URL em `currentMusicObjectURL` e o nome em `curren
 
 Ao retornar ao menu principal ou iniciar/resetar o jogo, o sistema usa a trilha padrao correspondente, salvo quando houver musica customizada ativa.
 
+### Efeitos sonoros
+
+- Sintetizados em estilo 8 bits por `js/sfx.js`, sem arquivos de audio. Cada receita tem prioridade, intervalo minimo e limite de vozes (`SFX_LIMITS`: no maximo 24 ao mesmo tempo).
+- Cobrem tiros, falta de municao, dano em inimigos, chefes e jogadores, quebra de escudo, habilidades especiais, lendarias, bugigangas, habilidades e derrota dos chefes, queda, reanimacao, nivel e coleta.
+- O navegador so libera audio depois do primeiro clique ou tecla (`Sfx.unlock()`).
+- Menu `MÚSICA E EFEITOS`: volume proprio dos efeitos (padrao 0.6) e botao `LIGAR/DESLIGAR EFEITOS`; `A`/`D` ou setas ajustam o controle selecionado.
+- A pausa cala os efeitos da partida.
+- Sons de novas mecanicas: criar a receita em `SFX_RECIPES` e chamar `Sfx.play(id)` ou `Sfx.playAt(id, x, y)`. Habilidades de chefe usam `BOSS_STAGE_SFX` (por arquetipo) e `BOSS_SFX_VOICE` (por habilidade).
+
+## Reacoes a dano e derrotas
+
+- Inimigo atingido: clarao branco (no maximo cerca de 6 por segundo), recuo, achatamento e faiscas. Em chefes o clarao e so um brilho parcial.
+- Jogador ferido: clarao vermelho, tremor e achatamento; queda e reanimacao tem animacao propria.
+- Chefe derrotado: animacao por tema (curto-circuito, fumaca, destrocos, desintegracao, desabamento, implosao) de 1,6 s; o eco dura 0,9 s.
+- Senhor do Caos: sequencia de 3,2 s antes da tela final (`Game.beginVictory()`); o jogador nao sofre derrota nesse intervalo.
+- Tudo e apenas visual. `REDUZIR EFEITOS` remove claroes e tremores.
+
 ## Personalizacao
 
 No menu `PERSONALIZAR`:
@@ -560,7 +583,7 @@ No menu `PERSONALIZAR`:
 - Formatos aceitos pelo input: `image/*`.
 - A imagem carregada e usada no desenho da nave.
 - Nomes tem no maximo 16 caracteres; `sanitizePlayerName()` remove espacos extras e usa `ATIRADOR 1`/`ATIRADOR 2` se o campo ficar vazio.
-- Checkbox `SALVAR CONFIGURAÇÕES NESTE NAVEGADOR` (desligado por padrao): quando ligado, salva em `localStorage` (chave `snsSettings`) volume, musica ligada/desligada, nomes e opcoes de acessibilidade. Desligar remove a chave. A mesma caixa aparece nos menus de musica e de acessibilidade. `loadSettings()` aplica os valores validados no `window.onload`.
+- Checkbox `SALVAR CONFIGURAÇÕES NESTE NAVEGADOR` (desligado por padrao): quando ligado, salva em `localStorage` (chave `snsSettings`) volume, musica ligada/desligada, volume e liga/desliga dos efeitos, nomes e opcoes de acessibilidade. Desligar remove a chave. A mesma caixa aparece nos menus de musica e de acessibilidade. `loadSettings()` aplica os valores validados no `window.onload`.
 - Imagens e musicas customizadas nunca sao persistidas.
 
 ## Interface
@@ -632,6 +655,7 @@ Ao alterar o jogo:
 - Efeitos usam as primitivas de `PixelArt` (`pxRect`, `pxDisk`, `pxRing(c, x, y, raio, espessura, cor)`, `pxArc`, `pxLine`); nada de `shadowBlur` nem gradientes suaves.
 - Cada tema tem modelo proprio por classe e variante (`MINION_RECIPES`) e cada chefe tem modelo e poses proprios (`BOSS_RECIPES`); o Senhor do Caos usa camadas que mudam por fase.
 - Cores: `makeEnemyPalette(tema, classe, variante, semente)` mantem tons contidos que variam por classe e por inimigo.
+- Tiros inimigos usam cores clareadas, com halo, anel branco e nucleo branco (`PixelArt.enemyShotSprite`), para se destacarem do fundo escuro.
 - Animacoes de ataque (aviso, golpe, recuperacao) mudam por classe e variante; nos chefes, por habilidade. Sao so visuais: o momento do dano nao mudou.
 - Inimigos: as receitas vetoriais de `enemyart.js` sao rasterizadas uma vez por instancia (`bakeVector`), com contorno escuro e luz de cima/esquerda. `ENEMY_VISUAL_EXTENT` precisa cobrir todo tema.
 - Jogadores: sprite 16 x 16; imagem personalizada e reduzida a pixels (`pixelateImage`).
@@ -695,6 +719,9 @@ O jogo usa fontes:
 23. Com 5 projeteis, `+1 PROJETIL` nao aparece; `Esc` nao fecha o menu de melhorias.
 24. Cooperativo: derrubar um jogador, reanima-lo ficando perto por 3 s; derrubar os dois leva a GAME OVER.
 25. Chefes: nas ondas 5 a 45 conferir modelo, aviso e efeito das habilidades; na onda 50 conferir as 3 fases e o eco; matar um chefe com invocacoes vivas deve remove-las.
+26. Efeitos sonoros: atirar, levar dano, quebrar um escudo, usar cada habilidade e bugiganga e enfrentar um chefe; ajustar o volume com mouse e teclado; desligar; pausar deve calar a partida.
+27. Reacoes e derrotas: conferir o clarao nos acertos, a animacao de cada chefe derrotado e a sequencia final antes de `FIM DE JOGO`; repetir com `REDUZIR EFEITOS`.
+28. Chefes: a resistencia comeca em 90% e cai 5 a cada 3 s; os tiros inimigos sao faceis de ver; o `TIRO LETAL` parece uma agulha rosa.
 
 ## Exemplos concretos do codigo
 
@@ -1231,3 +1258,19 @@ Ao implementar um item, o Claude deve:
 - [IMPLEMENTADO][CHEFES][BUGS] Atributos do Senhor do Caos
   - Arquivos alterados: `js/enemy.js`, `js/balance.js`, `tests/enemy.test.js`.
   - Comportamento novo: 15000 de vida e 50 de dano de contato (o projetil do chefe continua com o dano proprio).
+
+- [IMPLEMENTADO][SISTEMA DE AUDIO][EFEITOS SONOROS] Efeitos sonoros
+  - Arquivos: `js/sfx.js` (novo), `js/gameFunctions.js`, `js/player.js`, `js/enemy.js`, `js/bosses.js`, HTML, `css/pixel.css`, `tests/sfx.test.js`.
+  - Comportamento novo: ver "Efeitos sonoros". Corrigido: `A`/`D` nao ajustava o volume no menu de musica.
+  - Validacao: item 26 da validacao manual.
+
+- [IMPLEMENTADO][ANIMACAO][FEEDBACK][CHEFES] Reacoes a dano e derrota dos chefes
+  - Arquivos: `js/fx.js` (novo), `js/gameFunctions.js`, `js/player.js`, `js/enemy.js`, `js/pixelscene.js`, `tests/fx.test.js`.
+  - Comportamento novo: ver "Reacoes a dano e derrotas".
+  - Validacao: item 27 da validacao manual.
+
+- [IMPLEMENTADO][VISUAIS][CHEFES][BALANCEAMENTO] Tiros inimigos visiveis, agulha rosa e resistencia dos chefes
+  - Arquivos: `js/pixelart.js`, `js/pixelscene.js`, `js/enemy.js`, `js/enemyart.js`, `js/balance.js`, `tests/bosses.test.js`.
+  - Comportamento novo: ver "Chefes", "TIRO LETAL" e "Visual em pixel art".
+  - Validacao: item 28 da validacao manual.
+  - Nova oportunidade: conferir em partidas reais se a resistencia inicial nao alonga demais as lutas.

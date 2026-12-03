@@ -198,6 +198,7 @@ class Player {
             }
 
             update(deltaTime) {
+                HitFx.tickPlayer(this, deltaTime);
                 if (this.isDowned) return; // no movement, shooting, abilities or gadgets
 
                 let moveX = 0;
@@ -419,6 +420,7 @@ class Player {
 
                 if (this.gadgetState.temporalDilatorActive && now >= this.gadgetState.temporalDilatorEndTime) {
                     this.gadgetState.temporalDilatorActive = false;
+                    Sfx.play('gd_temporal_end');
                 }
             }
 
@@ -426,6 +428,7 @@ class Player {
                 if (this.isDowned) return;
 
                 if (this.gadgetState && this.gadgetState.immuneShieldActive) {
+                    Sfx.play('gd_shield_block');
                     return; // Negate all damage while shield is active
                 }
 
@@ -437,6 +440,8 @@ class Player {
                     this.health -= Math.floor(amount);
                     this.invincible = true;
                     this.invincibleTimer = 0;
+                    HitFx.playerHurt(this);
+                    if (this.health > 0) Sfx.play(this.gadgetState && this.gadgetState.repairDamageReduction ? 'player_hurt_armored' : 'player_hurt');
                     if (this.health <= 0) {
                         this.health = 0;
                         onPlayerHealthDepleted(this);
@@ -497,6 +502,7 @@ class Player {
             }
 
             levelUp() {
+                Sfx.play('level_up');
                 this.level++;
                 this.exp -= this.expNeeded;
                 if (this.exp < 0) {
@@ -525,6 +531,7 @@ class Player {
                 if (this.boomerangLaunchQueue.length > 0 && now - this.lastBoomerangLaunchTime >= 200) { // 0.2 seconds delay
                     const nextBoomerang = this.boomerangLaunchQueue.shift();
                     projectiles.push(nextBoomerang);
+                    Sfx.playAt('ab_boomerang_throw', this.x, this.y);
                     this.lastBoomerangLaunchTime = now;
                 }
             }
@@ -539,6 +546,7 @@ class Player {
                         this.specialAbilities.push.active = true;
                         this.specialAbilities.push.timer = 0;
                         this.specialAbilities.push.lastDamageTime = now;
+                        Sfx.playAt('ab_push', this.x, this.y, { pitch: this.specialAbilities.push.level >= 10 ? -3 : 0 });
 
                         const level = this.specialAbilities.push.level;
                         let barrierThickness = 300 * 0.5 * 1.2 * 1.5; // taller height for a slimmer punch effect
@@ -601,6 +609,7 @@ class Player {
                         }
                         const angle = Math.atan2(targetPosition.y - this.y, targetPosition.x - this.x);
                         
+                        Sfx.playAt('ab_plasma_fire', this.x, this.y);
                         // PLASMA EXPLOSION - Max Level (10): Launches 3 Projectiles in the same direction with spread
                         if (this.specialAbilities.plasma_explosion.level === 10) {
                             const spreadAngle = 0.5; // Small angular spread for the 3 Projectiles
@@ -676,6 +685,7 @@ class Player {
                         }
 
                         // Always launch the main lethal_shot
+                        Sfx.playAt('ab_lethal', this.x, this.y, { pitch: this.specialAbilities.lethal_shot.level >= 10 ? -2 : 0 });
                         projectiles.push({
                             x: this.x,
                             y: this.y,
@@ -747,6 +757,7 @@ class Player {
                             maxDistance: Infinity
                         };
 
+                        Sfx.playAt('ab_zap', this.x, this.y);
                         projectiles.push({ ...zapConfig });
 
                         if (this.specialAbilities.zap.level === this.specialAbilities.zap.maxLevel) {
@@ -767,6 +778,7 @@ class Player {
                         const baseOrbRadius = (28 * GAME_SCALE_FACTOR);
                         const scaledOrbRadius = Math.floor(baseOrbRadius * (1 + (orbLevel - 1) * 0.15));
                         const baseOrbDamage = calculateSpecialAbilityDamage(this, 'gravitational_orb');
+                        Sfx.playAt('ab_orb', this.x, this.y);
 
                         specialEffects.push({
                             type: 'gravitational_orb',
@@ -840,6 +852,7 @@ class Player {
                             sweepStart: angle - (Math.PI * 0.6),
                             sweepDirection: -1,
                         };
+                        Sfx.playAt('ab_slash', this.x, this.y);
                         specialEffects.push(slashEffect);
                     }
                 }
@@ -948,6 +961,7 @@ class Player {
                         }
 
                         const targetAngle = Math.atan2(targetPosition.y - this.y, targetPosition.x - this.x);
+                        Sfx.playAt('ab_grenade_throw', this.x, this.y);
                         fireSpecialProjectile(this, 'tornado_grenade_launcher', targetAngle, targetPosition);
                     }
                 }
@@ -998,11 +1012,19 @@ class Player {
                     ? Math.atan2(targetEnemy.y - this.y, targetEnemy.x - this.x)
                     : Math.PI / 2;
 
-                const body = this.getBodySprite();
-                PixelArt.blit(ctx, body, this.x, this.y, 0, (this.radius * 2) / (body.width * PixelArt.PX));
+                const sprite = this.getBodySprite();
+                const pose = HitFx.playerPose(this);
+                const scale = (this.radius * 2) / (sprite.width * PixelArt.PX);
+                const body = pose.flash ? HitFx.silhouette(sprite, pose.flash) : sprite;
+                if (pose.squashW || pose.squashH) {
+                    PixelArt.blitCells(ctx, body, this.x + pose.dx, this.y + pose.dy, Math.round(sprite.width * scale) + pose.squashW, Math.round(sprite.height * scale) + pose.squashH);
+                } else {
+                    PixelArt.blit(ctx, body, this.x + pose.dx, this.y + pose.dy, 0, scale);
+                }
+                HitFx.drawPlayerFx(this);
 
                 ctx.save();
-                ctx.translate(this.x, this.y);
+                ctx.translate(this.x + pose.dx, this.y + pose.dy);
                 ctx.rotate(weaponAngle);
                 this.drawWeapon(ctx, true);
                 // CLONING: purely aesthetic second weapon on the opposite side

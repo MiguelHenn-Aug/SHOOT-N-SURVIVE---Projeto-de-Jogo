@@ -66,7 +66,9 @@ const BALANCE = deepFreeze({
         attackCooldown: 2400,
         projectileSpeed: 4.8,
         expValue: 50,
-        deathExplosionDamage: 100
+        deathExplosionDamage: 100,
+        // Resistencia (% do dano ignorado): cai em pontos percentuais com o tempo
+        resistance: { start: 90, step: 5, everyMs: 3000 }
     },
     chaosLord: { health: 15000, damage: 50 },
     // Habilidades especiais dos chefes (tempos em ms, velocidades em px por quadro)

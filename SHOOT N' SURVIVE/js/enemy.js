@@ -205,6 +205,8 @@ class Enemy {
                 if (options.damage !== undefined) this.damage = options.damage;
                 if (options.title) this.bossTitle = options.title;
                 if (this.isStatic) this.shieldActive = false;
+                this.resistance = this.isBoss && !this.isStatic ? BALANCE.boss.resistance.start : 0;
+                this.resistanceTimer = 0;
 
                 this.radius = baseRadius * (options.radiusScale || 1);
                 this.maxHealth = this.health;
@@ -214,6 +216,7 @@ class Enemy {
             update(targets, deltaTime) {
                 this.animationTimer += 1;
                 this.tickAttackAnim(deltaTime);
+                this.tickResistance(deltaTime);
                 if (this.paralyzed || this.attachedToPush) this.resetAttackAnim();
                 if (this.isStatic) return;
                 if (this.attachedToPush) {
@@ -308,6 +311,17 @@ class Enemy {
                 }
             }
 
+            // A resistencia dos chefes se desgasta com o tempo de jogo, mesmo paralisados
+            tickResistance(deltaTime) {
+                if (this.resistance <= 0) return;
+                const rules = BALANCE.boss.resistance;
+                this.resistanceTimer += deltaTime;
+                while (this.resistanceTimer >= rules.everyMs && this.resistance > 0) {
+                    this.resistanceTimer -= rules.everyMs;
+                    this.resistance = Math.max(0, this.resistance - rules.step);
+                }
+            }
+
             startAttackAnim(state) {
                 this.anim.state = state;
                 this.anim.t = 0;
@@ -318,6 +332,7 @@ class Enemy {
             }
 
             tickAttackAnim(deltaTime) {
+                HitFx.tickEnemy(this, deltaTime);
                 if (this.contactAnimT > 0) this.contactAnimT = Math.max(0, this.contactAnimT - deltaTime);
                 if (this.shieldBreakT > 0) this.shieldBreakT = Math.max(0, this.shieldBreakT - deltaTime);
                 if (this.anim.state === 'idle') return;
@@ -375,10 +390,12 @@ class Enemy {
                     });
                 };
 
+                Sfx.playAt(this.isBoss ? 'boss_ring_shot' : 'enemy_shot', this.x, this.y);
+
                 if (this.isBoss) {
                     const directions = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2, Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4];
                     for (const direction of directions) {
-                        createProjectile(direction - baseAngle, 10 * GAME_SCALE_FACTOR, 1.8, 40, '#8A2BE2');
+                        createProjectile(direction - baseAngle, 10 * GAME_SCALE_FACTOR, 1.8, 40, '#C77DFF');
                     }
                 } else if (this.enemyClass === 'tanque') {
                     createProjectile(0, projectileRadius * 2.5, this.projectileSpeed || 3.2, projectileDamage, '#ff8c00');
@@ -402,9 +419,12 @@ class Enemy {
                 }
 
                 let damageValue = Number(amount);
+                let multiplier = 1;
                 if (typeof BossAbilities !== 'undefined' && damageValue > 0) {
-                    damageValue *= BossAbilities.damageTakenMultiplier(this);
+                    multiplier = BossAbilities.damageTakenMultiplier(this);
+                    damageValue *= multiplier;
                     if (damageValue <= 0) {
+                        Sfx.playAt('immune_hit', this.x, this.y);
                         this.showDamagePopup('IMUNE', '#BFEFFF');
                         return false;
                     }
@@ -412,16 +432,29 @@ class Enemy {
                 if (this.variant === 'escudeiro' && this.shieldActive && damageValue > 0) {
                     this.shieldActive = false;
                     this.shieldBreakT = SHIELD_BREAK_MS;
+                    Sfx.playAt('shield_break', this.x, this.y);
+                    HitFx.shieldBreak(this);
                     return false;
                 }
                 if (this.variant === 'resistente' && damageValue > 0) {
                     damageValue = Math.max(1, Math.floor(damageValue / 2));
                 }
 
+                if (this.resistance > 0 && damageValue > 0) {
+                    damageValue = Math.max(0.1, Math.round(damageValue * (100 - this.resistance)) / 100);
+                }
+
                 this.health -= damageValue;
                 if (this.health < 0) this.health = 0;
 
                 if (damageValue > 0) {
+                    HitFx.enemyHit(this);
+                    if (this.isBoss) {
+                        Sfx.playAt(multiplier < 1 ? 'boss_hit_shielded' : 'boss_hit', this.x, this.y);
+                    } else {
+                        const pitch = this.isStatic ? -6 : (this.enemyClass === 'tanque' ? -4 : (this.enemyClass === 'fragil' ? 4 : 0));
+                        Sfx.playAt('enemy_hit', this.x, this.y, { pitch });
+                    }
                     const displayValue = Number.isInteger(damageValue) ? damageValue.toString() : damageValue.toFixed(1);
                     this.showDamagePopup(displayValue, source === 'laser_slash' ? '#00FFD5' : '#FF6B6B');
                 }
@@ -489,10 +522,13 @@ class Enemy {
             drawBody(c, x, y, offset) {
                 if (this.theme === 'chaosLord' && this.usesBossModel()) {
                     this.drawChaosLord(c, x, y);
+                    if (offset.flash) this.drawBossFlash(c, () => PixelArt.blit(c, HitFx.silhouette(this.chaosLayers.core, offset.flash), x, y));
                     return;
                 }
                 const pose = this.usesBossModel() ? offset.pose : 'idle';
-                const sprite = this.getBodySprite(pose);
+                const body = this.getBodySprite(pose);
+                // Common enemies turn into a white silhouette; bosses are large, so only a tint goes on top
+                const sprite = offset.flash && !this.isBoss ? HitFx.silhouette(body, offset.flash) : body;
                 // Only the drone swarm spins, in 16 steps
                 const step = Math.PI / 8;
                 const angle = this.theme === 'drone' && !this.usesBossModel() && !this.model
@@ -507,11 +543,22 @@ class Enemy {
                     }
                     PixelArt.blit(c, this.bodySprites[key], x, y, Math.round((this.animationTimer * 0.004) / step) * step);
                 }
-                if (offset.squashW || offset.squashH) {
-                    PixelArt.blitCells(c, sprite, x, y, sprite.width + offset.squashW, sprite.height + offset.squashH, angle);
-                } else {
-                    PixelArt.blit(c, sprite, x, y, angle, 1);
-                }
+                const blitBody = (image) => {
+                    if (offset.squashW || offset.squashH) {
+                        PixelArt.blitCells(c, image, x, y, image.width + offset.squashW, image.height + offset.squashH, angle);
+                    } else {
+                        PixelArt.blit(c, image, x, y, angle, 1);
+                    }
+                };
+                blitBody(sprite);
+                if (offset.flash && this.isBoss) this.drawBossFlash(c, () => blitBody(HitFx.silhouette(body, offset.flash)));
+            }
+
+            drawBossFlash(c, paint) {
+                c.save();
+                c.globalAlpha *= DAMAGE_FX.boss.flashAlpha;
+                paint();
+                c.restore();
             }
 
             // Final boss: layered sprites that change with its phase
@@ -548,13 +595,15 @@ class Enemy {
 
                 const attack = getAttackPose(this);
                 const cast = this.bossAI && typeof BossAbilities !== 'undefined' ? BossAbilities.getBodyOffset(this) : null;
+                const hurt = HitFx.enemyPose(this);
                 const offset = {
                     pose: (cast && cast.pose) || 'idle',
-                    squashW: attack.squashW + ((cast && cast.squashW) || 0),
-                    squashH: attack.squashH + ((cast && cast.squashH) || 0)
+                    squashW: attack.squashW + hurt.squashW + ((cast && cast.squashW) || 0),
+                    squashH: attack.squashH + hurt.squashH + ((cast && cast.squashH) || 0),
+                    flash: farAway ? null : hurt.flash
                 };
-                const x = this.x + attack.dx + ((cast && cast.dx) || 0);
-                const y = this.y + attack.dy + ((cast && cast.dy) || 0);
+                const x = this.x + attack.dx + hurt.dx + ((cast && cast.dx) || 0);
+                const y = this.y + attack.dy + hurt.dy + ((cast && cast.dy) || 0);
                 const alpha = cast && cast.alpha !== undefined ? cast.alpha : 1;
                 if (alpha <= 0) return; // vanished (blink or cloak)
 
@@ -606,6 +655,9 @@ class Enemy {
                     c.save();
                     c.textAlign = 'center';
                     PixelArt.textOutlined(c, this.bossTitle, this.x, this.y + this.getHealthBarOffset() + 28, 12, '#FFD700', '#3A2A00');
+                    if (this.resistance > 0) {
+                        PixelArt.textOutlined(c, `RESISTÊNCIA ${this.resistance}%`, this.x, this.y + this.getHealthBarOffset() + 46, 8, '#BFEFFF', '#002A3A');
+                    }
                     c.restore();
                 }
                 const popup = this.damagePopup;

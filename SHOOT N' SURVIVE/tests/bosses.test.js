@@ -232,3 +232,21 @@ test('o chefe final usa o modelo proprio em camadas', () => {
     assert.equal(boss.usesBossModel(), true);
     assert.equal(boss.getVisualExtent(), g.BOSS_VISUAL_EXTENT.chaosLord);
 });
+
+test('chefes surgem com 90% de resistencia e perdem 5 pontos a cada 3 s', () => {
+    const { game: g } = loadGame();
+    g.waveLevel = 5;
+    const boss = new g.Enemy(0, 0, true);
+    assert.equal(boss.resistance, 90);
+    const health = boss.health;
+    boss.takeDamage(100);
+    assert.equal(boss.health, health - 10);
+    boss.update([], 2999);
+    assert.equal(boss.resistance, 90);
+    boss.paralyzed = true;
+    boss.update([], 1);
+    assert.equal(boss.resistance, 85);
+    boss.update([], 60000);
+    assert.equal(boss.resistance, 0);
+    assert.equal(new g.Enemy(0, 0, false).resistance, 0);
+});

@@ -80,11 +80,14 @@
 
     <!-- Music Menu (New) -->
     <div id="music-menu" class="overlay" style="display: none;">
-        <h2 class="menu-title" style="color: #FF00FF; text-shadow: 2px 2px 0 #000;">CONFIGURAÇÕES DE MÚSICA</h2>
+        <h2 class="menu-title" style="color: #FF00FF; text-shadow: 2px 2px 0 #000;">MÚSICA E EFEITOS</h2>
         <div style="display: flex; flex-direction: column; align-items: center; gap: 15px; margin-top: 20px; width: 80%; max-width: 400px;">
             <label for="music-volume" class="info-text">VOLUME DA MÚSICA:</label>
             <input type="range" id="music-volume" min="0" max="1" step="0.05" value="1" style="width: 100%;">
             <button id="toggle-music" class="menu-button" style="color: #FFD700; border-color: #FFD700; background-color: rgba(30, 30, 0, 0.7); text-shadow: 2px 2px 0 #000; box-shadow: 4px 4px 0 #000;">DESLIGAR MÚSICA</button>
+            <label for="sfx-volume" class="info-text">VOLUME DOS EFEITOS:</label>
+            <input type="range" id="sfx-volume" min="0" max="1" step="0.05" value="0.6" style="width: 100%;">
+            <button id="toggle-sfx" class="menu-button" style="color: #FFD700; border-color: #FFD700; background-color: rgba(30, 30, 0, 0.7); text-shadow: 2px 2px 0 #000; box-shadow: 4px 4px 0 #000;">DESLIGAR EFEITOS</button>
             <input type="file" id="music-file-input" accept="audio/*" class="file-input" style="border-color: #FF00FF; color: #FF00FF; box-shadow: 4px 4px 0 #000;">
             <div id="current-music-info" class="info-text" style="color: #FF69B4;">Nenhuma trilha selecionada</div>
             <div style="display: flex; flex-direction: row; gap: 15px;">
@@ -221,12 +224,14 @@
         <div>J2: SETAS + ENTER para BUGIGANGA CÓSMICA</div>
     </div>
     <script src="js/balance.js"></script>
+    <script src="js/sfx.js"></script>
     <script src="js/pixelart.js"></script>
     <script src="js/enemyart.js"></script>
     <script src="js/enemy.js"></script>
     <script src="js/player.js"></script>
     <script src="js/pixelscene.js"></script>
     <script src="js/bosses.js"></script>
+    <script src="js/fx.js"></script>
     <script src="js/gameFunctions.js"></script>
 </body>
 </html>

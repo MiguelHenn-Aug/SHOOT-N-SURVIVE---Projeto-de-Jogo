@@ -359,13 +359,15 @@ function drawProjectileTrail(projectile) {
     if (!(projectile.maxTrailPoints > 0) || !projectile.trailPoints) return;
     const P = PixelArt;
     const points = projectile.trailPoints;
-    const color = projectile.type === 'basic' ? (projectile.trailColor || projectile.color) : projectile.color;
+    let color = projectile.type === 'basic' ? (projectile.trailColor || projectile.color) : projectile.color;
+    const hostile = projectile.type === 'enemy_projectile';
+    if (hostile) color = P.shade(color, 0.45);
     const maxWidth = Math.max(1, Math.round((projectile.radius * 0.5) / P.PX));
     for (let i = points.length - 1; i > 0; i--) {
         const strength = i / points.length;
         if (strength < 0.2) break;
         P.pxLine(ctx, points[i].x, points[i].y, points[i - 1].x, points[i - 1].y,
-            P.rgba(color, strength * 0.65), Math.max(1, Math.round(maxWidth * strength)));
+            P.rgba(color, hostile ? Math.min(1, strength * 0.95) : strength * 0.65), Math.max(1, Math.round(maxWidth * strength)));
     }
 }
 
@@ -410,7 +412,10 @@ function drawPixelProjectile(projectile) {
             break;
         }
         case 'lethal_shot':
-            P.blit(ctx, P.tinted('arrow', '#FF69B4', '#FFC0DD', '#FFFFFF', '#000000'), x, y, angle, spriteScale(radius * 6, 9));
+            P.blit(ctx, P.needleSprite(Math.max(30, Math.round((radius * 9) / PX)), Math.max(7, Math.round((radius * 0.65) / PX) | 1)), x, y, angle);
+            break;
+        case 'enemy_projectile':
+            P.blit(ctx, P.enemyShotSprite(radius / PX, projectile.color), x, y);
             break;
         case 'zap': {
             angle += projectile.zapRotation || 0;
@@ -513,7 +518,8 @@ function drawWaveHud() {
     ctx.textBaseline = 'alphabetic';
     if (waveLevel >= BALANCE.waves.finalWave) {
         const finalBoss = enemies.find((e) => e.isBoss && !e.isSummon);
-        PixelArt.textOutlined(ctx, `AMEAÇA UNIVERSAL: ${finalBoss ? finalBoss.bossTitle : 'AGUARDANDO...'}`,
+        const message = victoryPendingMs > 0 ? 'O SENHOR DO CAOS FOI DERROTADO!' : `AMEAÇA UNIVERSAL: ${finalBoss ? finalBoss.bossTitle : 'AGUARDANDO...'}`;
+        PixelArt.textOutlined(ctx, message,
             canvas.width / 2, canvas.height - 22, 16, '#FFD700', '#3A2A00');
         return;
     }
@@ -566,6 +572,7 @@ function drawWorld(offsetX, offsetY) {
     for (const projectile of projectiles) drawPixelProjectile(projectile);
     for (const enemy of enemies) enemy.draw();
     BossAbilities.drawOver();
+    BossDefeatFx.draw();
     for (const drop of ammoDrops) drawPixelAmmoDrop(drop);
     for (const player of players) {
         ctx.save();
@@ -585,8 +592,9 @@ function draw() {
     ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = false;
     // deslocamento da camera encaixado na grade
-    const offsetX = PixelArt.snap(canvas.width / 2 - cameraX);
-    const offsetY = PixelArt.snap(canvas.height / 2 - cameraY);
+    const shake = HitFx.shakeOffset();
+    const offsetX = PixelArt.snap(canvas.width / 2 - cameraX) + shake.x;
+    const offsetY = PixelArt.snap(canvas.height / 2 - cameraY) + shake.y;
 
     if (PIXEL.useWorldBuffer) {
         const buffer = ensureWorldBuffer();

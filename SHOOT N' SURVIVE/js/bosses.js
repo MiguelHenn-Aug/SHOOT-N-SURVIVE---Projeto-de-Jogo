@@ -28,6 +28,48 @@ const BOSS_KITS = deepFreeze({
     }
 });
 
+// Som de cada troca de etapa, por arquetipo ('start' = aviso, 'tick' = disparo repetido)
+const BOSS_STAGE_SFX = deepFreeze({
+    summon: { start: 'bs_summon_tele', 'telegraph>recover': 'bs_summon_pop' },
+    spiral: { start: 'bs_charge', 'telegraph>execute': 'bs_spiral_burst', tick: 'bs_spiral_tick' },
+    pylons: { start: 'bs_pylon_tele', 'telegraph>recover': 'bs_pylon_deploy' },
+    cannon: { start: 'bs_lockon', 'telegraph>execute': 'bs_cannon_fire' },
+    shadow: { start: 'bs_fade_out', 'telegraph>mark': 'bs_mark_tick', 'mark>recover': 'bs_shadow_slash' },
+    hook: { start: 'bs_chain_rattle', 'telegraph>execute': 'bs_hook_throw' },
+    artillery: { start: 'bs_broadside' },
+    dash: { start: 'bs_rev', 'telegraph>execute': 'bs_dash', 'execute>telegraph': 'bs_rev_short', 'execute>recover': 'bs_slam' },
+    tractor: { start: 'bs_tractor_tele', 'telegraph>execute': 'bs_tractor_hum', 'execute>recover': 'bs_slam' },
+    rings: { start: 'bs_rings_tele', tick: 'bs_ring_pulse' },
+    brood: { start: 'bs_brood_tele', 'telegraph>recover': 'bs_egg_lay' },
+    mark: { start: 'bs_sonar', 'telegraph>lock': 'bs_lock', 'lock>recover': 'bs_snipe' },
+    traps: { start: 'bs_net_throw', 'telegraph>recover': 'bs_net_land' },
+    beams: { start: 'bs_beam_charge', 'telegraph>execute': 'bs_beam_sweep' },
+    blink: { start: 'bs_rift_open', 'telegraph>execute': 'bs_vanish', 'execute>telegraph': 'bs_blink_land', 'execute>recover': 'bs_blink_land' },
+    blades: { start: 'bs_blade_raise', 'telegraph>recover': 'bs_blade_throw' },
+    pools: { start: 'bs_pool_tele' }
+});
+
+// Tom (semitons) e camada extra de cada habilidade, para diferenciar as que dividem arquetipo
+const BOSS_SFX_VOICE = deepFreeze({
+    swarm: { pitch: 7 }, spiral: { pitch: 7 }, bastion: { pitch: 0 }, sweep_cannon: { pitch: 0 },
+    shadow_strike: { pitch: 2 }, hook: { pitch: 0 }, barrage: { pitch: 0 }, boarding: { pitch: 0, layer: 'bs_layer_chains' },
+    tractor: { pitch: 5, layer: 'bs_layer_ufo' }, invasion: { pitch: 3 }, brood: { pitch: -3 }, beast_charge: { pitch: -5, layer: 'bs_layer_growl' },
+    mark: { pitch: 0 }, nets: { pitch: 2 }, grand_bastion: { pitch: -3, layer: 'bs_layer_choir' }, lances: { pitch: 3 },
+    void_step: { pitch: 0 }, void_blades: { pitch: 0 }, devour: { pitch: -5 }, roar: { pitch: -7, layer: 'bs_layer_growl' },
+    chaos_barrage: { pitch: -5, layer: 'bs_layer_chaos' }, chaos_rifts: { pitch: -7, layer: 'bs_layer_chaos' },
+    chaos_rays: { pitch: -4, layer: 'bs_layer_chaos' }, chaos_step: { pitch: -5, layer: 'bs_layer_chaos' }, collapse: { pitch: -12, layer: 'bs_layer_chaos' }
+});
+
+function playBossCastSfx(boss, cast, event) {
+    // o rugido nao termina em pancada: nao causa dano no fim
+    if (event === 'execute>recover' && cast.entry.archetype === 'tractor' && !(BALANCE.bossAbilities[cast.entry.cfg].endDamage > 0)) return;
+    const id = BOSS_STAGE_SFX[cast.entry.archetype][event];
+    if (!id) return;
+    const voice = BOSS_SFX_VOICE[cast.id] || { pitch: 0 };
+    Sfx.playAt(id, boss.x, boss.y, { pitch: voice.pitch });
+    if (event === 'start' && voice.layer) Sfx.playAt(voice.layer, boss.x, boss.y);
+}
+
 function getBossKit(boss) {
     if (boss.theme === 'chaosLord') {
         const phase = boss.bossAI ? boss.bossAI.phase : 0;
@@ -288,6 +330,7 @@ const BOSS_ARCHETYPES = {
                             { radius: cfg.radius, speed: cfg.speed, damage: cfg.damage, color: boss.sensorColor });
                     }
                     cast.data.fired++;
+                    playBossCastSfx(boss, cast, 'tick');
                 }
                 castSquash(cast, 1, 80);
                 if (cast.t >= cfg.durationMs) setCastStage(cast, 'recover');
@@ -603,6 +646,7 @@ const BOSS_ARCHETYPES = {
                             { radius: cfg.radius, speed: cfg.speed, damage: cfg.damage, color: boss.sensorColor });
                     }
                     cast.data.fired++;
+                    playBossCastSfx(boss, cast, 'tick');
                 }
                 const since = cast.t % cfg.intervalMs;
                 cast.visual.squashW = since < 150 ? 4 : 0;
@@ -887,14 +931,18 @@ const BOSS_ARCHETYPES = {
 // Devolve true quando o perigo deve ser removido
 function updateBossHazard(hazard, dt) {
     if (hazard.owner && hazard.owner.isDead) return true;
-    if (hazard.type === 'zone' && hazard.delay > 0) {
-        hazard.delay -= dt;
-        return false;
+    if (hazard.type === 'zone') {
+        if (hazard.delay > 0) {
+            hazard.delay -= dt;
+            return false;
+        }
+        if (!hazard.whistled) { hazard.whistled = true; Sfx.playAt('bs_zone_whistle', hazard.x, hazard.y); }
     }
     hazard.t += dt;
     switch (hazard.type) {
         case 'zone':
             if (hazard.t < hazard.telegraphMs) return false;
+            Sfx.playAt('bs_zone_boom', hazard.x, hazard.y, { pitch: hazard.owner && hazard.owner.theme === 'chaosLord' ? -5 : 0 });
             hitPlayersCircle(hazard.x, hazard.y, hazard.radius, hazard.damage);
             bossImpact(hazard.x, hazard.y, hazard.radius);
             return true;
@@ -902,6 +950,7 @@ function updateBossHazard(hazard, dt) {
             if (hazard.t < hazard.armMs) return false;
             const caught = bossTargets().find((p) => distance(hazard.x, hazard.y, p.x, p.y) <= hazard.radius + p.radius);
             if (caught) {
+                Sfx.playAt('bs_trap_snap', hazard.x, hazard.y);
                 caught.applyStatusEffect({ type: 'paralyze', duration: hazard.paralyzeMs });
                 bossDamagePlayer(caught, hazard.damage);
                 bossImpact(hazard.x, hazard.y, hazard.radius, '#C8FF8C');
@@ -911,6 +960,7 @@ function updateBossHazard(hazard, dt) {
         }
         case 'pool': {
             if (hazard.t < hazard.telegraphMs) return false;
+            if (!hazard.opened) { hazard.opened = true; Sfx.playAt('bs_pool_open', hazard.x, hazard.y); }
             hazard.tick += dt;
             const inside = bossTargets().filter((p) => distance(hazard.x, hazard.y, p.x, p.y) <= hazard.radius + p.radius * 0.3);
             inside.forEach((p) => p.applyStatusEffect({ type: 'slow', duration: hazard.slowMs, factor: hazard.slowFactor }));
@@ -1026,6 +1076,7 @@ const BossAbilities = {
         if (archetype.start) archetype.start(boss, cast, cfg);
         ai.rooted = cast.rooted;
         boss.resetAttackAnim();
+        playBossCastSfx(boss, cast, 'start');
         return cast;
     },
 
@@ -1037,7 +1088,9 @@ const BossAbilities = {
         cast.visual = {};
         cast.noContact = false;
         cast.dmgMult = 1;
+        const from = cast.stage;
         const done = BOSS_ARCHETYPES[cast.entry.archetype].update(boss, cast, cfg, dt);
+        if (cast.stage !== from) playBossCastSfx(boss, cast, `${from}>${cast.stage}`);
         ai.rooted = cast.rooted;
         ai.noContact = cast.noContact;
         if (done) this.endCast(boss);
@@ -1074,6 +1127,8 @@ const BossAbilities = {
             player.applyStatusEffect({ type: 'push', powerX: Math.cos(a) * rules.transitionPush, powerY: Math.sin(a) * rules.transitionPush });
         }
         bossImpact(boss.x, boss.y, boss.radius * 3, '#FF3B3B');
+        Sfx.play(phase >= 2 ? 'chaos_phase_2' : 'chaos_phase');
+        HitFx.shake(400, 2);
         if (phase >= 2 && !ai.echoSummoned) {
             ai.echoSummoned = true;
             const echo = rules.echo;
@@ -1081,6 +1136,7 @@ const BossAbilities = {
                 x: boss.x + boss.radius * 2.5, y: boss.y, isBoss: true, theme: 'voidBeast',
                 health: echo.health, title: 'ECO: A BESTA SOMBRIA', radiusScale: echo.radiusScale, ignoreCap: true
             });
+            Sfx.play('chaos_echo');
         }
     },
 
@@ -1091,12 +1147,13 @@ const BossAbilities = {
             if (summon.isDead || !summon.isSummon) continue;
             if (summon.expireMs !== undefined) {
                 summon.expireMs -= dt;
-                if (summon.expireMs <= 0) { summon.isDead = true; bossPoof(summon.x, summon.y, summon.sensorColor); }
+                if (summon.expireMs <= 0) { summon.isDead = true; bossPoof(summon.x, summon.y, summon.sensorColor); Sfx.playAt('bs_pylon_down', summon.x, summon.y); }
             }
             if (summon.hatchMs !== undefined && !summon.paralyzed) {
                 summon.hatchMs -= dt;
                 if (summon.hatchMs <= 0) {
                     summon.isDead = true;
+                    Sfx.playAt('bs_hatch', summon.x, summon.y);
                     spawnSummon(summon.summonOwner, { x: summon.x, y: summon.y, subtype: 'normal', variant: 'normal', theme: summon.theme, health: summon.cubHealth });
                 }
             }
@@ -1126,12 +1183,14 @@ const BossAbilities = {
         if (amount <= 0) return;
         player.ammo -= amount;
         this.ensureState(boss).stolenAmmo += amount;
+        Sfx.playAt('bs_hook_steal', player.x, player.y);
         updateUI();
     },
 
     onBossDefeated(boss) {
         for (const summon of livingSummons(boss)) {
             summon.isDead = true;
+            if (summon.isBoss) BossDefeatFx.start(summon, { echo: true });
             bossPoof(summon.x, summon.y, summon.sensorColor);
         }
         bossHazards = bossHazards.filter((hazard) => hazard.owner !== boss);
@@ -1148,6 +1207,8 @@ const BossAbilities = {
 
     onSummonDefeated(enemy) {
         enemy.isDead = true;
+        Sfx.playAt(enemy.shieldMultiplier !== undefined ? 'bs_pylon_down' : 'summon_pop', enemy.x, enemy.y);
+        if (enemy.isBoss) BossDefeatFx.start(enemy, { echo: true });
         bossPoof(enemy.x, enemy.y, enemy.sensorColor);
         // O eco e um chefe invocado: leva as proprias criaturas e perigos junto
         if (enemy.isBoss) this.onBossDefeated(enemy);

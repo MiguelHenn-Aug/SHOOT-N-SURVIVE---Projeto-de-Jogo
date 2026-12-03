@@ -244,3 +244,12 @@ input[type="range"]::-moz-range-thumb {
     border: 2px solid currentColor;
     cursor: pointer;
 }
+
+/* Menu de musica e efeitos: compacto para caber em telas baixas */
+#music-menu { max-height: 96vh; overflow-y: auto; padding-top: 18px; padding-bottom: 18px; }
+#music-menu .menu-title { margin-top: 0; margin-bottom: 8px; }
+#music-menu > div { margin-top: 0; gap: 8px; }
+#music-menu .info-text { margin-top: 2px; }
+#music-menu .menu-button { margin-top: 3px; margin-bottom: 3px; padding-top: 8px; padding-bottom: 8px; }
+#music-menu .file-input { margin-top: 3px; margin-bottom: 3px; }
+#music-menu #back-to-main-from-music { margin-top: 8px; margin-bottom: 0; }

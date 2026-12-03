@@ -26,6 +26,7 @@
         let specialEffects = [];
         // Floating damage popups that persist after enemy death
         let floatingDamagePopups = [];
+        let victoryPendingMs = 0; // > 0 while the final defeat animation runs
         let enemySpawnTimer = 0;
         let enemySpawnInterval = 700; // Enemies spawn every 0.7 seconds by default
         let currentEnemiesPerBatch = 1;
@@ -215,6 +216,7 @@
             const shotCount = Math.min(player.projectileCount, MAX_PROJECTILES_PER_VOLLEY);
             if (!isDuplicateProjectile) {
                 if (player.ammo <= 0) {
+                    Sfx.play('dry_fire');
                     return false;
                 }
                 player.ammo = Math.max(0, player.ammo - 1);
@@ -240,6 +242,11 @@
             if (!isDuplicateProjectile && player.legendaryAbilitiesLevels && player.legendaryAbilitiesLevels.speedy_trigger > 0) {
                 player.speedyTriggerLastAttackTime = Date.now();
                 player.speedyTriggerMoveBonusPercent = Math.min(0.5, (player.speedyTriggerMoveBonusPercent || 0) + 0.05);
+            }
+
+            if (!isDuplicateProjectile) {
+                const speedyPitch = Math.round(((player.speedyTriggerBonusShotsPerSec || 0) / 3.5) * 3);
+                Sfx.play(isVenomousThisVolley ? 'lg_venom_shot' : (player.playerNumber === 1 ? 'shot_p1' : 'shot_p2'), { pitch: speedyPitch });
             }
 
             for (let i = 0; i < shotCount; i++) {
@@ -620,7 +627,7 @@
                 // Special handling for input elements within music and player image menus
                 if (activeMenuElement.id === 'music-menu') {
                     // Include the range input for volume
-                    options = Array.from(activeMenuElement.querySelectorAll('.menu-option, .menu-button, .file-input, #music-volume'));
+                    options = Array.from(activeMenuElement.querySelectorAll('.menu-option, .menu-button, .file-input, #music-volume, #sfx-volume'));
                 } else if (activeMenuElement.id === 'player-image-menu') {
                     options = Array.from(activeMenuElement.querySelectorAll('.menu-option, .file-input, .name-input'));
                 } else {
@@ -636,6 +643,15 @@
 
 
                 if (options.length === 0) return;
+
+                // On a volume slider, A/D and Left/Right change the value instead of moving
+                const focused = options[selectedMenuOptionIndex];
+                const step = ['a', 'A', 'ArrowLeft'].includes(e.key) ? -0.1 : (['d', 'D', 'ArrowRight'].includes(e.key) ? 0.1 : 0);
+                if (step && focused && focused.type === 'range') {
+                    e.preventDefault();
+                    adjustVolumeSlider(focused, step);
+                    return;
+                }
 
                 // Added 'a'/'A' and 'ArrowLeft' as aliases for 'W'/'ArrowUp'
                 if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp' || e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') {
@@ -657,19 +673,6 @@
                         if (options[selectedMenuOptionIndex].tagName === 'INPUT' && (options[selectedMenuOptionIndex].type === 'text' || options[selectedMenuOptionIndex].type === 'file' || options[selectedMenuOptionIndex].type === 'range')) {
                             options[selectedMenuOptionIndex].focus(); // Focus input field on Enter
                         }
-                    }
-                } else if (activeMenuElement.id === 'music-menu' && options[selectedMenuOptionIndex] && options[selectedMenuOptionIndex].id === 'music-volume') {
-                    // Handle volume control with A/D or Left/Right arrows
-                    if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') {
-                        e.preventDefault();
-                        let currentVolume = parseFloat(musicVolumeSlider.value);
-                        musicVolumeSlider.value = Math.max(0, currentVolume - 0.1).toFixed(1);
-                        musicVolumeSlider.dispatchEvent(new Event('input')); // Trigger input event
-                    } else if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') {
-                        e.preventDefault();
-                        let currentVolume = parseFloat(musicVolumeSlider.value);
-                        musicVolumeSlider.value = Math.min(1, currentVolume + 0.1).toFixed(1);
-                        musicVolumeSlider.dispatchEvent(new Event('input')); // Trigger input event
                     }
                 }
             }
@@ -761,7 +764,7 @@
             selectedMenuOptionIndex = 0; // Default to first option
 
             // Add mouseover listeners to update selected index on mouse move
-            const options = Array.from(menuElement.querySelectorAll('.menu-option, .menu-button, .upgrade-option-item, .file-input, .name-input, #music-volume'));
+            const options = Array.from(menuElement.querySelectorAll('.menu-option, .menu-button, .upgrade-option-item, .file-input, .name-input, #music-volume, #sfx-volume'));
             options.forEach((option, index) => {
                 option.addEventListener('mouseover', () => {
                     selectedMenuOptionIndex = index;
@@ -914,6 +917,43 @@
         const clearMusicButton = document.getElementById('clear-music');
         const musicVolumeSlider = document.getElementById('music-volume'); // New volume slider
         const toggleMusicButton = document.getElementById('toggle-music'); // New toggle music button
+        const sfxVolumeSlider = document.getElementById('sfx-volume');
+        const toggleSfxButton = document.getElementById('toggle-sfx');
+
+        function applySfxVolume(value) {
+            Sfx.setVolume(value);
+            sfxVolumeSlider.value = Sfx.getVolume();
+        }
+
+        function setSfxEnabled(on) {
+            Sfx.setEnabled(on);
+            toggleSfxButton.textContent = Sfx.isEnabled() ? 'DESLIGAR EFEITOS' : 'LIGAR EFEITOS';
+            sfxVolumeSlider.disabled = !Sfx.isEnabled();
+        }
+
+        function changeSfxVolume(value) {
+            Sfx.unlock();
+            applySfxVolume(value);
+            Sfx.play('ui_preview');
+            saveSettings();
+        }
+
+        function adjustVolumeSlider(slider, step) {
+            const value = Math.max(0, Math.min(1, (parseFloat(slider.value) || 0) + step)).toFixed(2);
+            slider.value = value;
+            if (slider === sfxVolumeSlider) changeSfxVolume(parseFloat(value));
+            else slider.dispatchEvent(new Event('input'));
+        }
+
+        sfxVolumeSlider.addEventListener('input', (event) => changeSfxVolume(parseFloat(event.target.value)));
+        toggleSfxButton.addEventListener('click', () => {
+            setSfxEnabled(!Sfx.isEnabled());
+            if (Sfx.isEnabled()) { Sfx.unlock(); Sfx.play('ui_preview'); }
+            saveSettings();
+        });
+
+        // Browsers only allow audio after a user gesture
+        ['pointerdown', 'keydown'].forEach((type) => window.addEventListener(type, () => Sfx.unlock(), { capture: true }));
 
         /**
          * Pauses all default background music tracks.
@@ -1207,7 +1247,9 @@
                 player2Name: sanitizePlayerName(player2CustomName, 2),
                 highContrast: document.body.classList.contains('high-contrast'),
                 hudLarge: document.body.classList.contains('hud-large'),
-                reduceEffects: reduceEffects
+                reduceEffects: reduceEffects,
+                sfxVolume: Sfx.getVolume(),
+                sfxEnabled: Sfx.isEnabled()
             };
         }
 
@@ -1264,6 +1306,8 @@
             if (typeof data.highContrast === 'boolean') setHighContrast(data.highContrast);
             if (typeof data.hudLarge === 'boolean') setHudLarge(data.hudLarge);
             if (typeof data.reduceEffects === 'boolean') setReduceEffects(data.reduceEffects);
+            if (typeof data.sfxVolume === 'number' && isFinite(data.sfxVolume)) applySfxVolume(data.sfxVolume);
+            if (typeof data.sfxEnabled === 'boolean') setSfxEnabled(data.sfxEnabled);
             updateMusicButtonsState();
         }
 
@@ -1497,6 +1541,9 @@
                 specialEffects = [];
                 floatingDamagePopups = [];
                 BossAbilities.reset();
+                BossDefeatFx.reset();
+                HitFx.reset();
+                victoryPendingMs = 0;
                 ammoDropTimer = 0;
                 enemySpawnTimer = 0;
                 const band = getSpawnBandForWave(1);
@@ -1528,6 +1575,8 @@
                 hideAllMenus();
                 showGameUI();
                 this.resetMatchState();
+                Sfx.stopAll();
+                Sfx.setPaused(false);
                 players = createMatchPlayers();
                 gameRunning = true;
                 gamePaused = false;
@@ -1567,6 +1616,10 @@
 
             end(type) {
                 debugLog('Game.end called with type:', type);
+                // Once the final boss falls the match can only end in victory
+                if (victoryPendingMs > 0 && type === 'defeat') return;
+                if (finalBossDefeated && type === 'end_session') type = 'victory';
+                victoryPendingMs = 0;
                 for (const player of players) {
                     if (player) resetSpeedyTriggerBonuses(player);
                 }
@@ -1575,11 +1628,21 @@
                 displayFinalStats(type);
             },
 
+            // Holds the match while the final boss defeat animation plays
+            beginVictory() {
+                if (victoryPendingMs > 0) return;
+                victoryPendingMs = BOSS_DEFEAT_FX.finalDurationMs;
+                // The EXP from the final boss must not leave an upgrade menu holding the sequence
+                if (upgradeSelectionMenuVisible) hideUpgradeSelectionMenu();
+                projectiles = projectiles.filter((p) => p.type !== 'enemy_projectile');
+            },
+
             returnToMenu() {
                 debugLog('Game.returnToMenu called.');
                 gameRunning = false;
                 this.stopTimer();
                 this.resetMatchState();
+                Sfx.stopAll();
                 stopAllMusic();
                 document.getElementById('game-time').textContent = '00:00';
                 document.getElementById('enemies-defeated').textContent = '0';
@@ -1589,7 +1652,7 @@
             startTimer() {
                 this.stopTimer();
                 gameTimerIntervalId = setInterval(() => {
-                    if (!gamePaused) {
+                    if (!gamePaused && victoryPendingMs <= 0) {
                         gameTime += 1000;
                         updateTimeUI();
                     }
@@ -1642,6 +1705,19 @@
         }
 
         function update(deltaTime) {
+            HitFx.beginFrame();
+            HitFx.tickShake(deltaTime);
+            if (victoryPendingMs > 0) {
+                victoryPendingMs -= deltaTime;
+                BossDefeatFx.update(deltaTime);
+                updateDamagePopups(deltaTime);
+                updateParticles(deltaTime);
+                if (victoryPendingMs <= 0) {
+                    victoryPendingMs = 0;
+                    endGameSession('victory');
+                }
+                return;
+            }
             // debugLog('Update called.'); // Too much spam, enable if needed
             // Removed gameTime += deltaTime; from here as it's now handled by setInterval
             // Regular waves spawn enemies based on remaining count, not a fixed wave timer.
@@ -1704,6 +1780,7 @@
                             player.ammo += restoredAmount;
                             player.ammo = Math.min(player.ammo, player.maxAmmo);
                             ammoDrops.splice(i, 1);
+                            Sfx.play('pickup_ammo');
                             updateUI();
                         }
                         break;
@@ -1772,6 +1849,7 @@
 
                         if (distance(projectile.x, projectile.y, projectile.player.x, projectile.player.y) < projectile.radius * 2) {
                             removedThisFrame = true; // Boomerang disappears when it reaches the player
+                            Sfx.playAt('ab_boomerang_catch', projectile.x, projectile.y);
                             if (projectile.player && projectile.player.specialAbilities && projectile.player.specialAbilities.tactical_boomerang) {
                                 const playerBoomerangsRemaining = projectiles.some(other =>
                                     other !== projectile &&
@@ -1797,6 +1875,7 @@
                         projectile.y = projectile.targetY;
                         // Spawn the tornado special effect with enhanced animation properties
                         const tornadoLevel = projectile.player.specialAbilities.tornado_grenade.level || 0;
+                        Sfx.playAt('ab_vortex', projectile.targetX, projectile.targetY);
                         const tornadoEffect = {
                             id: `tornado_${now}_${Math.floor(Math.random() * 10000)}`,
                             type: 'tornado_grenade',
@@ -1886,6 +1965,7 @@
                         const dy = projectile.y - enemy.y;
                         const dist = Math.sqrt(dx * dx + dy * dy);
                         if (dist < projectile.radius + enemy.radius) {
+                            enemy.hitAngle = projectile.angle;
                             const enemyDied = enemy.takeDamage(projectile.damage);
                             projectile.enemiesHit.add(enemy.id);
                             if (enemyDied) {
@@ -1970,6 +2050,7 @@
                     projectile.y += Math.sin(projectile.angle) * laserAdjustedSpeed;
 
                 } else if (projectile.type === 'meteor') {
+                    Sfx.playAt('meteor_hit', projectile.x, projectile.y);
                     let targetEnemy = null;
                     let closestDist = projectile.homingRange || 140;
                     for (const enemy of enemies) {
@@ -2038,6 +2119,7 @@
 
                     if (destroyedByAbility) {
                         removedThisFrame = true;
+                        Sfx.playAt(laserSlashSource ? 'ab_slash_deflect' : 'proj_block', projectile.x, projectile.y);
                         if (laserSlashSource) {
                             projectiles.push({
                                 type: 'laser_slash_projectile',
@@ -2116,6 +2198,7 @@
 
                         if (!alreadyHit) {
                              // Apply damage and mark enemy as hit by this projectile
+                            enemy.hitAngle = projectile.angle;
                             const enemyDied = enemy.takeDamage(projectile.damage); // Use projectile.damage here
                             projectile.enemiesHit.add(enemy.id); // Add enemy to the hit list
                             enemy.lastHitProjectileColor = projectile.color; // Store color for death effect
@@ -2126,6 +2209,7 @@
                                 const owner = projectile.player;
                                 if (owner.lastVenomPoolAppliedVolleyToken !== projectile.venomVolleyToken) {
                                     owner.lastVenomPoolAppliedVolleyToken = projectile.venomVolleyToken;
+                                    Sfx.playAt('lg_venom_pool', enemy.x, enemy.y);
                                     specialEffects.push({
                                         type: 'venom_trail',
                                         x: enemy.x, // start attached to the hit enemy
@@ -2157,6 +2241,7 @@
 
                             // --- Projectile specific hit behavior (removal or continued action) ---
                             if (projectile.type === 'explosive') {
+                                Sfx.playAt('ab_plasma_boom', projectile.x, projectile.y);
                                 specialEffects.push({ type: 'plasma_explosion', x: projectile.x, y: projectile.y, radius: (projectile.player.specialAbilities.plasma_explosion.baseRadius * 0.35 * (1 + 0.15 * projectile.player.specialAbilities.plasma_explosion.level)), damage: projectile.damage, timer: 0, duration: 300, player: projectile.player });
                                 specialEffects.push({ type: 'plasma', x: projectile.x, y: projectile.y, radius: (projectile.player.specialAbilities.plasma_explosion.baseRadius * 0.35 * (1 + 0.15 * projectile.player.specialAbilities.plasma_explosion.level)), damage: calculateSpecialAbilityDamage(projectile.player, 'plasma_area'), timer: 0, duration: projectile.player.specialAbilities.plasma_explosion.baseDuration + (projectile.player.specialAbilities.plasma_explosion.level - 1) * 1000, player: projectile.player, damageInterval: 500, lastDamageTime: now, hitEnemies: new Set() });
                                 removedThisFrame = true; // Explosive projectiles always disappear on hit
@@ -2170,6 +2255,7 @@
                             } else if (projectile.type === 'zap') {
                                 // ZAP ricochet logic
                                 projectile.targetsHitCount++;
+                                Sfx.playAt('ab_zap_chain', enemy.x, enemy.y, { pitch: Math.min(12, projectile.targetsHitCount) });
                                 projectile.lastHitEnemyId = enemy.id; // Update last hit enemy for ricochet
                                 
                                 if (projectile.paralyzeOnHit && !enemyDied && !enemy.isBoss) {
@@ -2233,6 +2319,7 @@
                                 // TACTICAL BOOMERANG (Max.Lvl): Each hit enemy generates an explosion (does not ignite the ground, only causes damage in a medium area).
                                 if (projectile.explodeOnHit) {
                                     const explosionRadius = 40; // Medium area damage
+                                    Sfx.playAt('ab_boomerang_blast', enemy.x, enemy.y);
                                     const explosionDamage = calculateSpecialAbilityDamage(projectile.player, 'tactical_boomerang') * 0.5; // Half of boomerang's damage for explosion
 
                                     // Add immediate explosion visual effect
@@ -2286,6 +2373,7 @@
 
                                 if (projectile.targetsHitCount < projectile.maxRicochetTargets && nextTarget) {
                                     // Ricochet to the next target
+                                    Sfx.playAt('lg_ricochet', enemy.x, enemy.y);
                                     projectile.angle = Math.atan2(nextTarget.y - projectile.y, nextTarget.x - projectile.x);
                                     // The projectile is NOT removed this frame, it continues to the next target
                                 } else {
@@ -2317,6 +2405,7 @@
 
                                 // Bomb Shots Explosion Logic
                                 const bombShotExplosionRadius = 30; // Reduced to be VERY small
+                                Sfx.playAt('lg_bomb_pop', enemy.x, enemy.y);
 
                                 // Add immediate explosion visual effect
                                 specialEffects.push({
@@ -2401,6 +2490,7 @@
 
             // Boss special abilities, summons and ground hazards
             BossAbilities.update(deltaTime);
+            BossDefeatFx.update(deltaTime);
 
             // Update tactical_boomerang animation state outside of individual projectile update loop
             tacticalBoomerangAnimationState = (tacticalBoomerangAnimationState + TACTICAL_BOOMERANG_ROTATION_SPEED) % (Math.PI * 2);
@@ -2580,6 +2670,7 @@
                         while (effect.spawnTimer >= (effect.spawnInterval || 500)) {
                             effect.spawnTimer -= effect.spawnInterval || 500;
                             const meteorsToSpawn = effect.meteorsPerWave || 4;
+                            Sfx.playAt('gd_asteroid_wave', effect.x, effect.y);
                             for (let meteorIndex = 0; meteorIndex < meteorsToSpawn; meteorIndex++) {
                                 const spawnAngle = Math.random() * Math.PI * 2;
                                 const spawnDistance = effect.radius + 18 + Math.random() * 28;
@@ -2797,6 +2888,7 @@
                                 sub.meteorTimer += deltaTime;
                                 if (sub.meteorTimer >= sub.meteorInterval) {
                                     sub.meteorTimer = 0;
+                                    Sfx.playAt('ab_orb_meteor', sx, sy);
                                     const diagAngles = [Math.PI / 4, -Math.PI / 4, 3 * Math.PI / 4, -3 * Math.PI / 4];
                                     for (const a of diagAngles) {
                                         projectiles.push({
@@ -2986,6 +3078,15 @@
             }
 
             // Update floating damage popups (remove when expired)
+            updateDamagePopups(deltaTime);
+            // plasma_Explosion visual effect is handled inside the projectile hit logic.
+            // Boss plasma_explosion visual effect is handled in handleEnemyDefeat.
+
+            updateParticles(deltaTime);
+
+        }
+
+        function updateDamagePopups(deltaTime) {
             for (let i = floatingDamagePopups.length - 1; i >= 0; i--) {
                 const p = floatingDamagePopups[i];
                 p.timer += deltaTime;
@@ -2993,9 +3094,9 @@
                     floatingDamagePopups.splice(i, 1);
                 }
             }
-            // plasma_Explosion visual effect is handled inside the projectile hit logic.
-            // Boss plasma_explosion visual effect is handled in handleEnemyDefeat.
+        }
 
+        function updateParticles(deltaTime) {
             for (let i = particles.length - 1; i >= 0; i--) {
                 const particle = particles[i];
                 // If particle has orbital parameters (spawned by tornado), update orbit position
@@ -3036,7 +3137,6 @@
                     particles.splice(i, 1);
                 }
             }
-
         }
 
         function nextWave() {
@@ -3226,6 +3326,7 @@
             }
             enemiesDefeated++;
             playerWhoKilled.kills++;
+            if (!enemy.isBoss) Sfx.playAt('enemy_die', enemy.x, enemy.y);
 
             // Particles with the color of the projectile that eliminated it
             const particleColor = enemy.lastHitProjectileColor || 'rgba(100, 100, 100, 0.8)';
@@ -3247,6 +3348,7 @@
 
             if (enemy.isBoss) {
                 BossAbilities.onBossDefeated(enemy);
+                BossDefeatFx.start(enemy);
                 // Reduction of 65% in boss death plasma explosion radius
                 const bossDeathExplosionRadius = (enemy.radius * 3 * 0.35); // 65% reduction
                 const bossDeathExplosionDamage = BALANCE.boss.deathExplosionDamage;
@@ -3301,7 +3403,7 @@
                 // If it's the final boss, mark it as defeated and end the game
                 if (enemy.theme === 'chaosLord') {
                     finalBossDefeated = true;
-                    endGameSession('victory'); // End game with victory state
+                    Game.beginVictory(); // The match ends after the defeat animation
                 } else {
                     // Regular boss level up
                     playerWhoKilled.levelUp();
@@ -3613,6 +3715,7 @@
             } else {
                 musicVolumeSlider.value = mainMenuMusic.volume; // Use main menu music volume as default
             }
+            sfxVolumeSlider.value = Sfx.getVolume();
             updateMusicButtonsState();
             setupMenuNavigation(menuElement);
         }
@@ -4517,8 +4620,10 @@
             const lastUsed = player.gadgetLastUsed[gadgetId] || 0;
             const elapsed = now - lastUsed;
             if (elapsed < cooldownMs) {
+                Sfx.play('gd_denied');
                 return; // Still cooling down
             }
+            Sfx.play({ impulse: 'gd_impulse', repair: 'gd_repair', asteroid_belt: 'gd_asteroid', temporal_dilator: 'gd_temporal' }[gadgetId]);
             player.gadgetLastUsed[gadgetId] = now;
             player.gadgetCooldowns[gadgetId] = cooldownMs;
 
@@ -4955,6 +5060,7 @@
 
             // Increment the level to mark it as acquired (level will be 1 after picking)
             targetPlayer.legendaryAbilitiesLevels[type]++;
+            Sfx.play('lg_acquire');
 
             // Apply fixed effects, ignoring 'level - 1' scaling
             if (type === 'venom') {
@@ -4982,13 +5088,17 @@
         // Solo: running out of health ends the match. Co-op: the player is downed
         // and the match is lost only when everyone is down.
         function onPlayerHealthDepleted(player) {
+            if (victoryPendingMs > 0) return;
             if (players.length < 2) {
+                Sfx.play('player_defeat');
                 endGameSession('defeat');
                 return;
             }
             player.isDowned = true;
             player.reviveProgress = 0;
             player.timesDowned++;
+            Sfx.play('player_downed');
+            HitFx.playerDowned(player);
             player.invincible = false;
             player.invincibleOverrideMs = 0;
             Object.assign(player.status, { paralyzed: false, slowed: false, poisoned: false, pushVelocityX: 0, pushVelocityY: 0 });
@@ -5016,6 +5126,8 @@
                 player.health = Math.min(player.maxHealth, player.health + BALANCE.killHeal.amount);
             }
             partner.revivesGiven++;
+            Sfx.play('player_revive');
+            HitFx.playerRevived(player);
             updateUI();
         }
 
@@ -5028,7 +5140,10 @@
                     player.reviveProgress = 0;
                     continue;
                 }
+                const secondsBefore = Math.floor(player.reviveProgress / 1000);
                 player.reviveProgress += deltaTime;
+                const seconds = Math.floor(player.reviveProgress / 1000);
+                if (seconds > secondsBefore && player.reviveProgress < BALANCE.coop.reviveMs) Sfx.play('revive_tick', { pitch: seconds * 2 });
                 if (player.reviveProgress >= BALANCE.coop.reviveMs) revivePlayer(player, partner);
             }
         }
@@ -5130,6 +5245,7 @@
         function showPauseMenu() {
             debugLog('showPauseMenu called.');
             Game.pause();
+            Sfx.setPaused(true);
             document.getElementById('pause-menu').style.display = 'flex';
             hideGameUI();
         }
@@ -5137,6 +5253,7 @@
         function hidePauseMenu() {
             debugLog('hidePauseMenu called.');
             Game.resume();
+            Sfx.setPaused(false);
             document.getElementById('pause-menu').style.display = 'none';
             showGameUI();
         }

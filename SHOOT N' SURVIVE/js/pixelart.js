@@ -380,6 +380,65 @@ const PixelArt = (() => {
         });
     }
 
+    // Projetil inimigo: halo, corpo claro e miolo branco para se destacar no fundo escuro
+    function enemyShotSprite(radiusCells, color) {
+        const r = Math.max(2, Math.round(radiusCells));
+        return cache(`enemyShot|${r}|${color}`, () => {
+            const size = (r + 2) * 2 + 1;
+            const canvas = makeCanvas(size, size);
+            const c = canvas.getContext('2d');
+            const mid = r + 2;
+            const disk = (radius, fill) => {
+                c.fillStyle = fill;
+                diskSpans(radius).forEach((half, i) => {
+                    const h = Math.min(radius, half);
+                    c.fillRect(mid - h, mid + i - radius, h * 2 + 1, 1);
+                });
+            };
+            disk(r + 2, rgba(shade(color, 0.35), 0.35));
+            disk(r + 1, '#FFFFFF');
+            disk(r, shade(color, 0.35));
+            disk(Math.max(1, Math.round(r * 0.55)), shade(color, 0.7));
+            if (r > 3) disk(Math.max(1, Math.round(r * 0.28)), '#FFFFFF');
+            return canvas;
+        });
+    }
+
+    // Agulha do Tiro Letal: cabeca com olho vazado, haste fina e ponta longa e afiada
+    function needleSprite(length, thickness) {
+        return cache(`needle|${length}|${thickness}`, () => {
+            const canvas = makeCanvas(length, thickness + 2);
+            const c = canvas.getContext('2d');
+            const half = (thickness - 1) / 2;
+            const middle = half + 1;
+            const head = Math.max(8, Math.round(length * 0.22));
+            const shaft = Math.max(1, half - 1);
+            const tipStart = Math.round(length * 0.5);
+            const column = (x) => {
+                if (x < head) return Math.min(half, x + shaft, head - x + shaft);
+                if (x <= tipStart) return shaft;
+                return Math.round(shaft * (1 - (x - tipStart) / (length - 1 - tipStart)));
+            };
+            const fill = (color, x, from, to) => {
+                c.fillStyle = color;
+                c.fillRect(x, middle + from, 1, to - from + 1);
+            };
+            for (let x = 0; x < length; x++) {
+                const h = column(x);
+                fill('#8E1F5C', x, -h - 1, h + 1);
+                fill(x > length * 0.88 ? '#FFFFFF' : '#FF69B4', x, -h, h);
+                if (h > 0) fill('#FFE0F0', x, -Math.ceil(h / 2), -Math.ceil(h / 2));
+            }
+            // olho da agulha
+            const gap = Math.max(0, half - 2);
+            for (let x = 3; x < head - 3; x++) {
+                fill('#8E1F5C', x, -gap - 1, gap + 1);
+                c.clearRect(x, middle - gap, 1, gap * 2 + 1);
+            }
+            return canvas;
+        });
+    }
+
     function textOutlined(c, text, x, y, size, fill, outline = '#000000') {
         c.font = `${size}px "Press Start 2P", monospace`;
         const d = Math.max(2, Math.round(size / 8));
@@ -464,7 +523,7 @@ const PixelArt = (() => {
     return {
         PX, OUTLINE, snap, parseColor, rgba, shade, nearest, hsl, blitCells,
         pxRect, diskSpans, pxDisk, pxRing, pxArc, pxAnnularSector, pxLine, pxEllipseRing, pxDither,
-        makeCanvas, cache, fromGrid, blit, bakeVector, cleanPixels, orbSprite, textOutlined,
+        makeCanvas, cache, fromGrid, blit, bakeVector, cleanPixels, orbSprite, enemyShotSprite, needleSprite, textOutlined,
         GRIDS, PLAYER_MAPS, ASTEROID_MAP, FIRE_MAP, sprite, playerSprite, tinted, pixelateImage, spriteDataURL,
         get cacheSize() { return spriteCache.size; }
     };
