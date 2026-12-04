@@ -2559,6 +2559,13 @@
                 effect.timer += deltaTime;
                 const now = Date.now(); // Get current time for damage interval checks
 
+                // DILATADOR TEMPORAL: tique do relogio a cada segundo de tempo parado
+                if (effect.type === 'temporal_dilator' && effect.timer < effect.duration
+                    && Math.floor(effect.timer / 1000) > (effect.lastTick || 0)) {
+                    effect.lastTick = Math.floor(effect.timer / 1000);
+                    Sfx.play('gd_temporal_tick');
+                }
+
                 if (effect.timer >= effect.duration) {
                     if (effect.type === 'gadget_impulse') {
                         specialEffects.splice(i, 1);

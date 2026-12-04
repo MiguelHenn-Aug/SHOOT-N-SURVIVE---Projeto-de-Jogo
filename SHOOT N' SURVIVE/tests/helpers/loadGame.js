@@ -133,7 +133,7 @@ function loadGame(opts = {}) {
     get lastDifficultyText() { return lastDifficultyText; }, set lastDifficultyText(v) { lastDifficultyText = v; },
     get player1CustomName() { return player1CustomName; }, set player1CustomName(v) { player1CustomName = v; },
     get player2CustomName() { return player2CustomName; }, set player2CustomName(v) { player2CustomName = v; },
-    get reduceEffects() { return reduceEffects; },
+    get reduceEffects() { return reduceEffects; }, set reduceEffects(v) { reduceEffects = v; }, timeStopShape, timeStopReach,
     get worldWidth() { return worldWidth; }, get worldHeight() { return worldHeight; },
     get ammoDrops() { return ammoDrops; },
     get enemies() { return enemies; }, setEnemies(a) { enemies = a; },

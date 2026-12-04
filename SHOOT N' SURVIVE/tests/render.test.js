@@ -50,6 +50,56 @@ describe('desenho da cena', () => {
     });
 });
 
+describe('tempo parado do dilatador', () => {
+    let g;
+    beforeEach(() => { ({ game: g } = loadGame()); g.Game.start(true); });
+    afterEach(() => g.Game.returnToMenu());
+
+    const activate = () => {
+        const [player] = g.players;
+        player.activeGadget = 'temporal_dilator';
+        player.gadgetLastUsed = {};
+        g.activateCosmicGadget(player);
+        return g.specialEffects.find((effect) => effect.type === 'temporal_dilator');
+    };
+
+    test('desenha a expansao, a parada e o retorno sem erro', () => {
+        const effect = activate();
+        g.specialEffects.push({ ...effect, timer: 100 });
+        for (const reduced of [false, true]) {
+            g.reduceEffects = reduced;
+            for (const state of [{ timer: 100 }, { timer: 450 }, { timer: 2100 }, { timer: 5200, fading: true, fadeTimer: 300, fadeDuration: 800 }]) {
+                Object.assign(effect, { fading: false }, state);
+                assert.doesNotThrow(() => g.draw(), `${reduced} ${state.timer}`);
+            }
+        }
+        g.reduceEffects = false;
+    });
+
+    test('o circulo cresce do jogador ate passar da tela e volta no fim', () => {
+        const [player] = g.players;
+        const effect = activate();
+        const offsetX = 500 - player.x;
+        const offsetY = 300 - player.y;
+        const reach = g.timeStopReach(player, offsetX, offsetY);
+        assert.ok(reach > Math.hypot(500, 300));
+        const grey = (state) => g.timeStopShape(Object.assign(effect, { fading: false }, state), reach).grey;
+        assert.equal(grey({ timer: 0 }), 0);
+        assert.ok(grey({ timer: 100 }) > 0 && grey({ timer: 100 }) < reach);
+        assert.equal(grey({ timer: 2000 }), reach);
+        assert.ok(grey({ timer: 5000, fading: true, fadeTimer: 400, fadeDuration: 800 }) < reach);
+        assert.equal(grey({ timer: 5000, fading: true, fadeTimer: 800, fadeDuration: 800 }), 0);
+    });
+
+    test('o relogio faz um tique por segundo', () => {
+        const effect = activate();
+        g.setEnemies([]);
+        for (let i = 0; i < 190; i++) g.update(16);
+        assert.equal(effect.lastTick, 3);
+        assert.ok(g.SFX_RECIPES.gd_temporal_tick);
+    });
+});
+
 describe('pixel art', () => {
     const { game: g } = loadGame();
     const P = g.PixelArt;

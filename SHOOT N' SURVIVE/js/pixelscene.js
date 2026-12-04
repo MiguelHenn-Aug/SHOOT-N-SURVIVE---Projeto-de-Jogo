@@ -562,6 +562,94 @@ function ensureWorldBuffer() {
     return worldBuffer;
 }
 
+// ---------- DILATADOR TEMPORAL: o tempo para ----------
+const TIME_STOP = { expandMs: 350, snapMs: 200, reducedExpandMs: 250, tickPulseMs: 450,
+    negativeColor: '#B4A878' }; // negativo atenuado, para o clarao nao ofuscar
+
+// Distancia do jogador ate o canto mais distante da tela, com uma folga
+function timeStopReach(owner, offsetX, offsetY) {
+    const x = owner.x + offsetX;
+    const y = owner.y + offsetY;
+    return Math.hypot(Math.max(x, canvas.width - x), Math.max(y, canvas.height - y)) + 8 * PixelArt.PX;
+}
+
+// Estado do circulo cinza e da onda de cores invertidas em cada momento do efeito
+function timeStopShape(effect, reach) {
+    const easeOut = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
+    const expandMs = reduceEffects ? TIME_STOP.reducedExpandMs : TIME_STOP.expandMs;
+    if (effect.fading) {
+        const left = 1 - Math.min(1, effect.fadeTimer / (effect.fadeDuration || 800));
+        return { grey: reach * (reduceEffects ? Math.max(0, 1 - effect.fadeTimer / expandMs) : left * left), invert: 0, edge: true };
+    }
+    if (effect.timer < expandMs) {
+        const radius = reach * easeOut(effect.timer / expandMs);
+        // a onda de ida mostra as cores em negativo; o cinza vem logo atras
+        return { grey: radius, invert: reduceEffects ? 0 : radius, edge: true, negative: !reduceEffects };
+    }
+    const snap = (effect.timer - expandMs) / TIME_STOP.snapMs;
+    return { grey: reach, invert: !reduceEffects && snap < 1 ? reach * (1 - snap) : 0, edge: false };
+}
+
+// Preenche a area da tela que esta dentro do disco (recorte em celulas, sem bordas suaves)
+function fillTimeStopDisk(owner, radius, reach, offsetX, offsetY, blend, color) {
+    const P = PixelArt;
+    const PX = P.PX;
+    ctx.save();
+    try {
+        if (radius < reach) {
+            const r = Math.round(radius / PX);
+            const spans = P.diskSpans(r);
+            const x = P.snap(owner.x);
+            const y = P.snap(owner.y);
+            ctx.beginPath();
+            for (let i = 0; i < spans.length; i++) {
+                const half = Math.min(r, spans[i]);
+                ctx.rect(x - half * PX, y + (i - r) * PX, (half * 2 + 1) * PX, PX);
+            }
+            ctx.clip();
+        }
+        ctx.globalCompositeOperation = blend;
+        ctx.fillStyle = color;
+        ctx.fillRect(-offsetX, -offsetY, canvas.width, canvas.height);
+    } finally {
+        ctx.restore();
+    }
+}
+
+// Fica acima do cenario e das entidades e abaixo dos jogadores, que seguem coloridos
+function drawTimeStop(offsetX, offsetY) {
+    const P = PixelArt;
+    const PX = P.PX;
+    const active = specialEffects.filter((effect) => effect.type === 'temporal_dilator' && effect.player);
+    if (!active.length) return;
+    let flash = null; // so a ativacao mais recente inverte: duas inversoes se anulariam
+    for (const effect of active) {
+        const owner = effect.player;
+        const reach = timeStopReach(owner, offsetX, offsetY);
+        const shape = timeStopShape(effect, reach);
+        if (shape.grey > 0 && !shape.negative) {
+            fillTimeStopDisk(owner, shape.grey, reach, offsetX, offsetY, 'saturation', '#808080');
+            fillTimeStopDisk(owner, shape.grey, reach, offsetX, offsetY, 'multiply', '#BFC0CC');
+        }
+        if (shape.invert > 0 && (!flash || effect.timer < flash.effect.timer)) flash = { effect, owner, reach, radius: shape.invert };
+        if (shape.edge && shape.grey > 0) {
+            P.pxRing(ctx, owner.x, owner.y, shape.grey + PX, 1, P.OUTLINE);
+            P.pxRing(ctx, owner.x, owner.y, shape.grey, 3, '#FFFFFF');
+        } else if (!effect.fading && !reduceEffects) {
+            // pulso do relogio: um anel curto a cada segundo
+            const beat = effect.timer % 1000;
+            if (effect.timer >= 1000 && beat < TIME_STOP.tickPulseMs) {
+                P.pxRing(ctx, owner.x, owner.y, owner.radius + 12 + beat * 0.45, 1,
+                    P.rgba('#FFFFFF', 0.7 * (1 - beat / TIME_STOP.tickPulseMs)), [3, 3]);
+            }
+        }
+    }
+    if (flash) {
+        fillTimeStopDisk(flash.owner, flash.radius, flash.reach, offsetX, offsetY, 'difference', TIME_STOP.negativeColor);
+        P.pxRing(ctx, flash.owner.x, flash.owner.y, flash.radius, 2, '#FFFFFF');
+    }
+}
+
 function drawWorld(offsetX, offsetY) {
     drawGalaxyBackground();
     ctx.save();
@@ -574,6 +662,7 @@ function drawWorld(offsetX, offsetY) {
     BossAbilities.drawOver();
     BossDefeatFx.draw();
     for (const drop of ammoDrops) drawPixelAmmoDrop(drop);
+    drawTimeStop(offsetX, offsetY);
     for (const player of players) {
         ctx.save();
         if (player.isDowned) ctx.globalAlpha = 0.45;

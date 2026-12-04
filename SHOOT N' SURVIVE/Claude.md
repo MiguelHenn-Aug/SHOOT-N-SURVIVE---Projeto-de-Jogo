@@ -467,6 +467,8 @@ Cada melhoria de bugiganga so pode ser coletada uma vez (`player.gadgetUpgradesT
 - O jogador pode continuar se movendo normalmente.
 - Cooldown: 22 segundos.
 - Melhorias no nivel 12 podem estender para 8 segundos, travar totalmente inimigos ou aumentar a velocidade do jogador em 75%.
+- Visual de tempo parado (`drawTimeStop()` em `pixelscene.js`): um circulo sai do jogador ate passar um pouco da tela, primeiro em cores negativas e depois deixando tudo cinza; um anel pulsa a cada segundo e, no fim, o circulo volta ao jogador. Jogadores, textos e HUD continuam coloridos. `REDUZIR EFEITOS` remove o negativo e o pulso.
+- Sons: `gd_temporal` (ativacao), `gd_temporal_tick` (um por segundo) e `gd_temporal_end`.
 
 ## Habilidades lendarias
 
@@ -737,6 +739,7 @@ O jogo usa fontes:
 30. Habilidades: meteoro causa dano uma vez; o cinturao destroi tiros inimigos; `GRANADA TORNADO` nivel 10 lanca duas granadas; o orbe solta os inimigos uma unica vez.
 31. Bugigangas: cada melhoria aparece uma unica vez; com o `IMPULSO` melhorado o voo e longo, atira mais rapido sem gastar municao e pode ser guiado; a `COLETA DE MUNIÇÃO` devolve 1 de municao por abate.
 32. Velocidade: a nave anda mais rapido por 2 s depois do `IMPULSO` (com `VELOCIDADE PÓS-IMPULSO`) e durante o `DILATADOR TEMPORAL` (com `VELOCIDADE FANTASMAGÓRICA`), voltando ao normal depois.
+33. Tempo parado: ao usar o `DILATADOR TEMPORAL`, o circulo cresce a partir da nave e deixa o cenario cinza, o relogio faz um tique por segundo e o circulo volta no fim; conferir tambem pausado, com `REDUZIR EFEITOS` e no cooperativo.
 
 ## Exemplos concretos do codigo
 
@@ -1311,3 +1314,8 @@ Ao implementar um item, o Claude deve:
   - Arquivos: `js/player.js`, `js/gameFunctions.js`, `js/balance.js`, `tests/gadget-upgrades.test.js`.
   - Comportamento novo: `VELOCIDADE PÓS-IMPULSO` (+25% por 2 s apos o voo) e `VELOCIDADE FANTASMAGÓRICA` do Dilatador (+75% durante o efeito) passam a alterar o movimento; os multiplicadores sao aplicados antes de calcula-lo.
   - Validacao: item 32 da validacao manual.
+
+- [IMPLEMENTADO][VISUAIS][EFEITOS SONOROS][ANIMACAO] Tempo parado no Dilatador Temporal
+  - Arquivos: `js/pixelscene.js`, `js/gameFunctions.js`, `js/sfx.js`, `tests/render.test.js`.
+  - Comportamento novo: ver "DILATADOR TEMPORAL". So visual e sonoro; as regras da bugiganga nao mudaram.
+  - Validacao: item 33 da validacao manual.
