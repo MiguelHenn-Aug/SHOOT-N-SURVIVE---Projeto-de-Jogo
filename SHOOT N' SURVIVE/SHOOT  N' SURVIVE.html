@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SHOOT N' SURVIVE</title>
+    <!-- Google Fonts for retro/futuristic style
+        Quando o jogador utiliza o DILATADOR TEMPORAL, faça com que ele gere alguns círculos roxos, rosas e azuis que vão se expandindo, com o efeito visual. Durante essa habilidade, coloque um filtro cinza na tela, até que ela termine.
+    -->
+    <!-- LINKS DE FONTES CORRIGIDOS -->
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/pixel.css">
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Title Screen (New) -->
+    <div id="title-screen" class="overlay">
+        <h1 id="title-screen-text">SHOOT N' SURVIVE</h1>
+        <p id="press-any-key-text">Pressione uma TECLA ou o MOUSE para iniciar</p>
+    </div>
+
+    <!-- Default Audio Elements for Background Music -->
+    <!-- SoundHelix songs are royalty-free for personal and commercial use -->
+    <!-- To use your own local files, replace the src attribute with a relative path (e.g., "music/main_menu.mp3") -->
+    <audio id="mainMenuMusic" src="audio/Title Screen Theme.mp3" loop preload="auto"></audio>
+    <audio id="gameMusic" src="audio/Game Theme.mp3" loop preload="auto"></audio>
+    <audio id="gameOverMusic" src="audio/End Theme.mp3" preload="auto"></audio>
+
+    <!-- Main Menu -->
+    <div id="main-menu" class="overlay" style="display: none;">
+        <h1 id="title">SHOOT N' SURVIVE</h1>
+        <div class="menu-option" id="play-game-option">INICIAR JOGO</div>
+        <div class="menu-option" id="players-option">PERSONALIZAR</div>
+        <div class="menu-option" id="equipments-option">EQUIPAMENTOS</div>
+        <div class="menu-option" id="music-option">MÚSICAS</div>
+        <div class="menu-option" id="accessibility-option">ACESSIBILIDADE</div>
+        <div class="menu-option" id="how-to-play-option">COMO JOGAR</div>
+    </div>
+
+    <!-- Select Sub-Menu (initially hidden) -->
+    <div id="player-select-menu" class="overlay" style="display: none;">
+        <h2 class="menu-title">ESCOLHA A QUANTIDADE DE ATIRADORES</h2>
+        <div class="menu-option" id="single-player">1 ATIRADOR</div>
+        <div class="menu-option" id="multi-player">2 ATIRADORES</div>
+        <div class="menu-option back-button" id="back-to-main-from-player-select">RETORNAR</div>
+    </div>
+
+    <!-- Equipments Menu (choose starting special ability) -->
+    <div id="equipments-menu" class="overlay" style="display: none;">
+        <h2 class="menu-title">EQUIPAMENTOS</h2>
+        <div style="display:flex; flex-direction:column; gap:14px; align-items:center; width:92%; max-width:920px;">
+            <div id="equip-list" style="width:100%; max-height:520px; overflow-y:auto; overflow-x:hidden; display:flex; flex-direction:column; gap:14px; margin-top:10px; align-items:stretch; padding:10px 0; box-sizing:border-box;">
+                <!-- Populated dynamically with common abilities -->
+            </div>
+            <div style="display:flex; gap:16px; margin-top:10px;">
+                <button id="equip-apply" class="menu-button">CONFIRMAR</button>
+                <div class="menu-option back-button" id="back-to-main-from-equipments">RETORNAR</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- How to Play Menu (New) -->
+    <div id="how-to-play-menu" class="overlay" style="display: none;">
+        <h2 class="menu-title">COMO JOGAR</h2>
+        <div class="how-to-play-content">
+            <h3>MOVIMENTAÇÃO:</h3>
+            <p><strong>ATIRADOR 1:</strong> WASD (disparo automático)</p>
+            <p><strong>ATIRADOR 2:</strong> Setas de Direção (disparo automático)</p>
+            <p>O tiro básico é automático e mira sempre no inimigo mais próximo.</p>
+            <br>
+            <h3>OBJETIVO DO JOGO:</h3>
+            <p>Sobreviva a <span class="highlight-number">50 ONDAS</span> de inimigos e chefes!</p>
+            <p>Cada inimigo derrotado concede <span class="highlight-exp">EXPERIÊNCIA</span> para subir de nível e desbloquear novas e poderosas <span class="highlight-ability">HABILIDADES</span>.</p>
+            <p>Prepare-se para o <span class="highlight-final">DESAFIO FINAL!</span></p>
+        </div>
+        <div class="menu-option back-button" id="back-to-main-from-how-to-play">VOLTAR</div>
+    </div>
+
+    <!-- Music Menu (New) -->
+    <div id="music-menu" class="overlay" style="display: none;">
+        <h2 class="menu-title" style="color: #FF00FF; text-shadow: 2px 2px 0 #000;">MÚSICA E EFEITOS</h2>
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 15px; margin-top: 20px; width: 80%; max-width: 400px;">
+            <label for="music-volume" class="info-text">VOLUME DA MÚSICA:</label>
+            <input type="range" id="music-volume" min="0" max="1" step="0.05" value="1" style="width: 100%;">
+            <button id="toggle-music" class="menu-button" style="color: #FFD700; border-color: #FFD700; background-color: rgba(30, 30, 0, 0.7); text-shadow: 2px 2px 0 #000; box-shadow: 4px 4px 0 #000;">DESLIGAR MÚSICA</button>
+            <label for="sfx-volume" class="info-text">VOLUME DOS EFEITOS:</label>
+            <input type="range" id="sfx-volume" min="0" max="1" step="0.05" value="0.6" style="width: 100%;">
+            <button id="toggle-sfx" class="menu-button" style="color: #FFD700; border-color: #FFD700; background-color: rgba(30, 30, 0, 0.7); text-shadow: 2px 2px 0 #000; box-shadow: 4px 4px 0 #000;">DESLIGAR EFEITOS</button>
+            <input type="file" id="music-file-input" accept="audio/*" class="file-input" style="border-color: #FF00FF; color: #FF00FF; box-shadow: 4px 4px 0 #000;">
+            <div id="current-music-info" class="info-text" style="color: #FF69B4;">Nenhuma trilha selecionada</div>
+            <div style="display: flex; flex-direction: row; gap: 15px;">
+                <button id="play-music" class="menu-button" style="color: #FFD700; border-color: #FFD700; background-color: rgba(30, 30, 0, 0.7); text-shadow: 2px 2px 0 #000; box-shadow: 4px 4px 0 #000;">TOCAR</button>
+                <button id="pause-music" class="menu-button" style="color: #FFD700; border-color: #FFD700; background-color: rgba(30, 30, 0, 0.7); text-shadow: 2px 2px 0 #000; box-shadow: 4px 4px 0 #000;">PAUSAR</button>
+                <button id="clear-music" class="menu-button" style="color: #FFD700; border-color: #FFD700; background-color: rgba(30, 30, 0, 0.7); text-shadow: 2px 2px 0 #000; box-shadow: 4px 4px 0 #000;">REMOVER</button>
+            </div>
+        </div>
+        <label class="menu-option persist-option"><input type="checkbox" id="persist-settings-checkbox-music"> SALVAR CONFIGURAÇÕES NESTE NAVEGADOR</label>
+        <div class="menu-option back-button" id="back-to-main-from-music">VOLTAR</div>
+    </div>
+
+
+    <!-- Accessibility Menu -->
+    <div id="accessibility-menu" class="overlay" style="display: none;">
+        <h2 class="menu-title">ACESSIBILIDADE</h2>
+        <div class="menu-option accessibility-item" id="toggle-high-contrast">ALTO CONTRASTE: DESLIGADO</div>
+        <div class="menu-option accessibility-item" id="toggle-hud-size">TAMANHO DA HUD: NORMAL</div>
+        <div class="menu-option accessibility-item" id="toggle-reduce-effects">REDUZIR EFEITOS: DESLIGADO</div>
+        <label class="menu-option persist-option"><input type="checkbox" id="persist-settings-checkbox-accessibility"> SALVAR CONFIGURAÇÕES NESTE NAVEGADOR</label>
+        <div class="menu-option back-button" id="back-from-accessibility">VOLTAR</div>
+    </div>
+
+    <!-- Player Image Menu (initially hidden) -->
+    <div id="player-image-menu" class="overlay" style="display: none;">
+        <h2 class="menu-title">PERSONALIZAR ATIRADORES</h2>
+        <div class="player-image-section">
+            <h3>ATIRADOR 1</h3>
+            <input type="text" id="player1-name-input" class="name-input" value="ATIRADOR 1" maxlength="16">
+            <input type="file" id="player1-image-input" accept="image/*" class="file-input">
+            <img id="player1-preview" class="image-preview" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAACAkQBADs=" alt="Preview N1">
+        </div>
+        <div class="player-image-section">
+            <h3>ATIRADOR 2</h3>
+            <input type="text" id="player2-name-input" class="name-input" value="ATIRADOR 2" maxlength="16">
+            <input type="file" id="player2-image-input" accept="image/*" class="file-input">
+            <img id="player2-preview" class="image-preview" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAACAkQBADs=" alt="Preview N2">
+        </div>
+        <label class="menu-option persist-option" id="persist-settings-label"><input type="checkbox" id="persist-settings-checkbox"> SALVAR CONFIGURAÇÕES NESTE NAVEGADOR</label>
+        <!-- O botão de retorno agora está 10px abaixo da personalização do Atirador 2 -->
+        <div class="menu-option back-button" id="back-to-main-from-player-image" style="margin-top: 10px;">VOLTAR</div>
+    </div>
+
+    <div id="game-ui">
+        <div id="p1-name-display">ATIRADOR 1</div>
+        <div>VIDA: <span id="p1-health">100</span></div>
+        <div class="health-bar"><div class="health-fill" id="p1-health-bar"></div></div>
+        <div>NÍVEL: <span id="p1-level">1</span></div>
+        <div>MULTIPLICADOR DE XP: <span id="p1-xp-multiplier">1x</span></div>
+        <div>EXP: <span id="p1-exp">0</span>/<span id="p1-exp-needed">10</span></div>
+        <div class="exp-bar"><div class="exp-fill" id="p1-exp-bar"></div></div>
+        <div>Nº DE PROJÉTEIS: <span id="p1-projectiles">1</span></div>
+        <div>MUNIÇÃO: <span id="p1-ammo">15/15</span></div>
+        <div class="ammo-bar"><div class="ammo-fill" id="p1-ammo-bar"></div></div>
+        <div>DANO: <span id="p1-damage">10</span></div>
+        <div>VELOCIDADE DE DISPARO: <span id="p1-fire-rate"></span></div>
+        <div>VELOCIDADE: <span id="p1-speed"></span></div>
+        <div>BUGIGANGA: <span id="p1-gadget">ALEATÓRIO</span></div>
+        <div class="gadget-cooldown-container" style="width:100%; height:12px; background: rgba(80, 0, 120, 0.2); overflow:hidden; margin-top:4px;">
+            <div id="p1-gadget-cooldown" style="width:100%; height:100%; background: #9b34ff; transition: width 0.18s ease;"></div>
+        </div>
+        <div id="p1-abilities"></div>
+    </div>
+
+    <div id="game-ui-right">
+        <div id="p2-name-display">ATIRADOR 2</div>
+        <div>VIDA: <span id="p2-health">100</span></div>
+        <div class="health-bar"><div class="health-fill" id="p2-health-bar"></div></div>
+        <div>NÍVEL: <span id="p2-level">1</span></div>
+        <div>MULTIPLICADOR DE XP: <span id="p2-xp-multiplier">1x</span></div>
+        <div>EXP: <span id="p2-exp">0</span>/<span id="p2-exp-needed">10</span></div>
+        <div class="exp-bar"><div class="exp-fill" id="p2-exp-bar"></div></div>
+        <div>Nº DE PROJÉTEIS: <span id="p2-projectiles">1</span></div>
+        <div>MUNIÇÃO: <span id="p2-ammo">15/15</span></div>
+        <div class="ammo-bar"><div class="ammo-fill" id="p2-ammo-bar"></div></div>
+        <div>DANO: <span id="p2-damage">10</span></div>
+        <div>VELOCIDADE DE DISPARO: <span id="p2-fire-rate"></span></div>
+        <div>VELOCIDADE: <span id="p2-speed"></span></div>
+        <div>BUGIGANGA: <span id="p2-gadget">ALEATÓRIO</span></div>
+        <div class="gadget-cooldown-container" style="width:100%; height:12px; background: rgba(80, 0, 120, 0.2); overflow:hidden; margin-top:4px;">
+            <div id="p2-gadget-cooldown" style="width:100%; height:100%; background: #9b34ff; transition: width 0.18s ease;"></div>
+        </div>
+        <div id="p2-abilities"></div>
+    </div>
+
+    <div id="center-stats">
+        <div>TEMPO: <span id="game-time">00:00</span></div>
+        <div>INIMIGOS DERROTADOS: <span id="enemies-defeated">0</span></div>
+        <div id="hidden-wave-level" style="display: none;">ONDAS: <span id="wave-level">1</span></div>
+        <div>DIFICULDADE: <span id="difficulty-level" class="difficulty-moderate">--</span></div>
+    </div>
+
+    <div id="end-session-button-container">
+        <div class="menu-option" id="pause-button">PAUSAR</div>
+    </div>
+
+    <!-- Pause Menu (New) -->
+    <div id="pause-menu" class="overlay" style="display: none;">
+        <h2 class="menu-title">SESSÃO PAUSADA</h2>
+        <div class="menu-option" id="resume-game-option">VOLTAR</div>
+        <div class="menu-option" id="pause-menu-how-to-play-option">COMO JOGAR</div> <!-- NEW OPTION -->
+        <div class="menu-option" id="pause-menu-music-option">MÚSICA</div>
+        <div class="menu-option" id="pause-menu-accessibility-option">ACESSIBILIDADE</div>
+        <div class="menu-option" id="pause-menu-end-session-option">ENCERRAR SESSÃO</div>
+    </div>
+
+    <!-- Confirm End Session Menu (New) -->
+    <div id="confirm-end-session-menu" class="overlay" style="display: none;">
+        <h2 class="menu-title" style="color: #FF4500; text-shadow: 2px 2px 0 #000;">ENCERRAR SESSÃO?</h2>
+        <div class="menu-option" id="cancel-end-session">NÃO</div>
+        <div class="menu-option" id="proceed-end-session">SIM</div>
+    </div>
+
+    <!-- Unified Upgrade Selection Menu -->
+    <div id="upgrade-selection-menu" class="overlay">
+        <!-- Upgrade title and options will be dynamically inserted here -->
+    </div>
+
+    <div id="game-over" class="overlay">
+        <div id="final-screen-title">SESSÃO ENCERRADA</div>
+        <div id="final-screen-stats">
+            <div>TEMPO DE JOGO: <span id="final-time">00:00</span></div>
+            <div>INIMIGOS DERROTADOS: <span id="final-enemies">0</span></div>
+            <div>ONDAS: <span id="final-wave">1</span></div>
+            <div id="final-player-stats">
+                <!-- Player specific stats will be inserted here -->
+            </div>
+        </div>
+        <div class="menu-option" id="back-to-main-from-final-screen">VOLTAR AO INÍCIO</div>
+    </div>
+
+    <div id="controls-info">
+        <div>J1: WASD + ESPAÇO para BUGIGANGA CÓSMICA</div>
+        <div>J2: SETAS + ENTER para BUGIGANGA CÓSMICA</div>
+    </div>
+    <script src="js/balance.js"></script>
+    <script src="js/sfx.js"></script>
+    <script src="js/pixelart.js"></script>
+    <script src="js/enemyart.js"></script>
+    <script src="js/enemy.js"></script>
+    <script src="js/player.js"></script>
+    <script src="js/pixelscene.js"></script>
+    <script src="js/bosses.js"></script>
+    <script src="js/fx.js"></script>
+    <script src="js/gameFunctions.js"></script>
+</body>
+</html>

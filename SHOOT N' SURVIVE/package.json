@@ -1,0 +1,10 @@
+{
+  "name": "shoot-n-survive-tests",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "description": "Testes automatizados (node:test) para SHOOT N' SURVIVE",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.js\""
+  }
+}
