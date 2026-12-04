@@ -88,6 +88,7 @@ const SFX_RECIPES = (() => {
         lg_speedy_max: R(2, 0, 1, [L('p25', 880, 0, 0.24, 0.14, { arp: [0, 4, 7, 12], step: 0.05 })]),
         lg_potentializer: R(2, 0, 1, [L('sq', 220, 880, 0.25, 0.15), L('tri', 1760, 0, 0.15, 0.14, { d: 0.2 })]),
         lg_bomb_pop: R(2, 50, 2, [L('noise', 1000, 0, 0.09, 0.12, { lp: 2500 }), L('sq', 200, 80, 0.08, 0.08)], cull),
+        lg_ammo_collect: R(1, 90, 2, [L('sq', 1320, 1760, 0.05, 0.12)], cull),
         lg_acquire: R(2, 0, 1, [L('p25', 523, 0, 0.6, 0.16, { arp: [0, 4, 7, 12, 7, 12, 16, 19], step: 0.07 })]),
         // ---------- bugigangas (habilidades ativas) ----------
         gd_impulse: R(3, 0, 2, [L('noise', 1000, 0, 0.3, 0.18, { hp: 800 }), L('sq', 220, 880, 0.2, 0.14)]),

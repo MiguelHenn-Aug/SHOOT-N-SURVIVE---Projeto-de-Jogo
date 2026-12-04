@@ -34,6 +34,7 @@ class Player {
                     asteroid_belt: {},
                     temporal_dilator: {}
                 };
+                this.gadgetUpgradesTaken = {}; // cada melhoria de bugiganga so pode ser coletada uma vez
                 this.gadgetLastUsed = {};
                 this.gadgetCooldowns = {};
                 this.gadgetState = {
@@ -46,6 +47,7 @@ class Player {
                     impulseSpeedBoostActive: false,
                     impulseSpeedBoostEndTime: 0,
                     impulseSpeedBoostMultiplier: 1,
+                    impulsePostSpeedMs: 0,
                     impulseShieldActive: false,
                     impulseShieldEndTime: 0,
                     repairShieldActive: false,
@@ -107,6 +109,7 @@ class Player {
                     potentializer: 0,
                     bomb_shots: 0,
                     clone_shots: 0,
+                    ammo_collector: 0,
                 };
                 // Stats derived from legendary abilities
                 this.projectileSpeedMultiplier = BALANCE.player.projectileSpeedMultiplier;
@@ -221,6 +224,13 @@ class Player {
                     currentSpeed *= this.status.slowFactor;
                 }
                 currentSpeed *= 1 + speedyTriggerMoveBonus;
+                // Bonus de bugiganga: precisam valer antes do calculo do movimento
+                if (this.gadgetState.impulseSpeedBoostActive) {
+                    currentSpeed *= this.gadgetState.impulseSpeedBoostMultiplier || 1;
+                }
+                if (this.gadgetState.temporalDilatorActive && this.gadgetUpgradeChoices.temporal_dilator?.speedBoost) {
+                    currentSpeed *= BALANCE.temporalDilator.speedBoostMultiplier;
+                }
 
                 if (this.status.pushVelocityX || this.status.pushVelocityY) {
                     this.x += this.status.pushVelocityX;
@@ -245,15 +255,11 @@ class Player {
                 }
 
                 if (this.gadgetState.impulseDashing) {
+                    if (this.gadgetUpgradesTaken.impulse_steering) this.steerImpulse(deltaTime);
                     const dashSpeed = this.gadgetState.impulseDashSpeed || (currentSpeed * 2.8);
                     const dashAngle = this.gadgetState.impulseDashAngle != null ? this.gadgetState.impulseDashAngle : Math.atan2(moveY, moveX);
                     moveX = Math.cos(dashAngle) * dashSpeed;
                     moveY = Math.sin(dashAngle) * dashSpeed;
-                } else if (this.gadgetState.impulseSpeedBoostActive) {
-                    currentSpeed *= this.gadgetState.impulseSpeedBoostMultiplier || 1.25;
-                } else if (this.gadgetState.temporalDilatorActive && this.gadgetUpgradeChoices.temporal_dilator?.speedBoost) {
-                    // 75% faster movement during temporal dilator effect with speed boost upgrade
-                    currentSpeed *= 1.75;
                 }
 
                 this.x += moveX;
@@ -376,12 +382,27 @@ class Player {
                 this.handleBoomerangLaunchQueue(now); // Handle sequential boomerang launches
             }
 
+            // IMPULSO GUIADO: as teclas de movimento giram o voo aos poucos
+            steerImpulse(deltaTime) {
+                const inputX = (this.controls.right ? 1 : 0) - (this.controls.left ? 1 : 0);
+                const inputY = (this.controls.down ? 1 : 0) - (this.controls.up ? 1 : 0);
+                if (inputX === 0 && inputY === 0) return;
+                const current = this.gadgetState.impulseDashAngle || 0;
+                const difference = Math.atan2(inputY, inputX) - current;
+                const wrapped = Math.atan2(Math.sin(difference), Math.cos(difference));
+                const maxTurn = BALANCE.impulse.steerTurnRadPerSec * deltaTime / 1000;
+                this.gadgetState.impulseDashAngle = current + Math.max(-maxTurn, Math.min(maxTurn, wrapped));
+            }
+
             updateGadgetState(deltaTime) {
                 const now = Date.now();
                 if (this.gadgetState.impulseDashing && now >= this.gadgetState.impulseEndTime) {
                     this.gadgetState.impulseDashing = false;
                     this.gadgetState.immuneShieldActive = false;
-                    this.gadgetState.impulseSpeedBoostActive = this.gadgetState.impulseSpeedBoostEndTime > now;
+                    // VELOCIDADE POS-IMPULSO: a duracao conta a partir do fim do voo
+                    const postSpeedMs = this.gadgetState.impulsePostSpeedMs || 0;
+                    this.gadgetState.impulseSpeedBoostActive = postSpeedMs > 0;
+                    this.gadgetState.impulseSpeedBoostEndTime = postSpeedMs > 0 ? now + postSpeedMs : 0;
                     Sfx.play('gd_impulse_end');
                 }
 

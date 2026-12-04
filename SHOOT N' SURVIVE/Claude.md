@@ -435,12 +435,17 @@ Todas as habilidades especiais podem chegar ao nivel 10. Ao atingir o nivel maxi
 
 Cada jogador pode equipar uma bugiganga antes da partida. O menu de equipamentos permite escolher aleatoriamente ou atribuir uma opcao por jogador.
 
+Cada melhoria de bugiganga so pode ser coletada uma vez (`player.gadgetUpgradesTaken`, `getAvailableGadgetUpgrades()`). Quando nao resta nenhuma, o nivel multiplo de 12 mostra o menu comum.
+
 ### IMPULSO
 
 - Avanco rapido na direcao do alvo.
 - Concede escudo durante o efeito e empurra inimigos.
 - Cooldown: 3 segundos.
-- Melhorias no nivel 12 incluem maior duracao e velocidade apos o impulso.
+- Melhorias no nivel 12 (`BALANCE.impulse`):
+  - `DURAÇÃO DO IMPULSO`: o voo fica 5x mais longo (2,5 s); durante ele o tiro basico sai 2x mais rapido (teto de 10/s) e nao gasta municao.
+  - `IMPULSO GUIADO`: as teclas de movimento giram a trajetoria do voo a ate 2,4 rad/s.
+  - `VELOCIDADE PÓS-IMPULSO`: +25% de velocidade por 2 s, contados a partir do fim do voo.
 
 ### REPAROS TECNICOS
 
@@ -491,6 +496,11 @@ Nos niveis multiplos de 10, o menu mostra melhorias lendarias aleatorias ainda n
 - Empurram o alvo e causam dano em uma pequena area.
 - Nao afeta habilidades especiais.
 
+### COLETA DE MUNICAO
+
+- Cada inimigo derrotado pelo jogador restaura 1 de municao, ate o maximo (`BALANCE.ammoCollector`).
+- Invocacoes de chefe nao contam; jogador caido nao recupera.
+
 ### CLONAGEM
 
 - Dispara uma copia do tiro basico na direcao oposta.
@@ -506,7 +516,7 @@ Nos niveis multiplos de 10, o menu mostra melhorias lendarias aleatorias ainda n
 
 - Ao subir de nivel, o jogo sempre mostra o menu de melhorias e pausa a partida.
 - Em niveis multiplos de 10, enquanto houver lendarias disponiveis, o menu oferece ate tres lendarias nao adquiridas.
-- Em niveis multiplos de 12, o jogador equipado com uma bugiganga recebe uma melhoria dessa bugiganga.
+- Em niveis multiplos de 12, o jogador equipado com uma bugiganga recebe uma melhoria dessa bugiganga que ainda nao tenha; a lendaria tem prioridade quando os dois coincidem.
 - Quando nao entra em lendaria nem melhoria de bugiganga, o menu oferece melhorias basicas e ate duas habilidades especiais.
 - Todas as melhorias especiais podem chegar ao nivel 10.
 - Niveis lendarios e lendarias possuem apenas uma unidade adquirida.
@@ -725,6 +735,8 @@ O jogo usa fontes:
 28. Chefes: a resistencia comeca em 90% e cai 5 a cada 3 s; os tiros inimigos sao faceis de ver; o `TIRO LETAL` parece uma agulha rosa.
 29. Menus: navegar com teclado e mouse, confirmar, voltar, alternar opcoes, escolher melhoria e pausar/retomar; cada acao toca um unico som. Inimigos: cada tipo de tiro soa diferente.
 30. Habilidades: meteoro causa dano uma vez; o cinturao destroi tiros inimigos; `GRANADA TORNADO` nivel 10 lanca duas granadas; o orbe solta os inimigos uma unica vez.
+31. Bugigangas: cada melhoria aparece uma unica vez; com o `IMPULSO` melhorado o voo e longo, atira mais rapido sem gastar municao e pode ser guiado; a `COLETA DE MUNIÇÃO` devolve 1 de municao por abate.
+32. Velocidade: a nave anda mais rapido por 2 s depois do `IMPULSO` (com `VELOCIDADE PÓS-IMPULSO`) e durante o `DILATADOR TEMPORAL` (com `VELOCIDADE FANTASMAGÓRICA`), voltando ao normal depois.
 
 ## Exemplos concretos do codigo
 
@@ -1288,3 +1300,14 @@ Ao implementar um item, o Claude deve:
   - Comportamento novo: o meteoro causa dano (e conta a derrota) uma unica vez; o Cinturao de Asteroides destroi os tiros inimigos; a granada extra do Tornado nivel 10 e disparada, espelhada pelo centro da tela; o Orbe Gravitacional aplica o dano de soltura uma vez e nao captura enquanto desaparece.
   - Validacao: item 30 da validacao manual.
   - Nova oportunidade: conferir em partidas reais o equilibrio do meteoro (metade do dano anterior) e do Tornado nivel 10.
+
+- [IMPLEMENTADO][UPGRADES][MECANICAS] Melhorias unicas de bugiganga, novo IMPULSO e Coleta de Municao
+  - Arquivos: `js/gameFunctions.js`, `js/player.js`, `js/balance.js`, `js/sfx.js`, `tests/gadget-upgrades.test.js`.
+  - Comportamento novo: ver "Bugigangas cosicas" e "COLETA DE MUNICAO". A HUD e as cores listam as lendarias a partir de `LEGENDARY_ABILITIES`.
+  - Validacao: item 31 da validacao manual.
+  - Nova oportunidade: avaliar em partidas reais a imunidade do voo longo, ja que a recarga de 3 s conta a partir da ativacao.
+
+- [IMPLEMENTADO][BUGS][MECANICAS] Bonus de velocidade das bugigangas
+  - Arquivos: `js/player.js`, `js/gameFunctions.js`, `js/balance.js`, `tests/gadget-upgrades.test.js`.
+  - Comportamento novo: `VELOCIDADE PÓS-IMPULSO` (+25% por 2 s apos o voo) e `VELOCIDADE FANTASMAGÓRICA` do Dilatador (+75% durante o efeito) passam a alterar o movimento; os multiplicadores sao aplicados antes de calcula-lo.
+  - Validacao: item 32 da validacao manual.

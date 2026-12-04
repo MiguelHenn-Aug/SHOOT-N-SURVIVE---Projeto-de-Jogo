@@ -142,6 +142,9 @@ const BALANCE = deepFreeze({
     },
     gadgetCooldownMs: { impulse: 3000, repair: 20000, asteroid_belt: 13500, temporal_dilator: 22000 },
     defaultGadgetCooldownMs: 12000,
+    impulse: { dashMs: 500, upgradedDashMultiplier: 5, flightFireRateMultiplier: 2, steerTurnRadPerSec: 2.4, postSpeedBonus: 0.25, postSpeedMs: 2000 },
+    temporalDilator: { speedBoostMultiplier: 1.75 },
+    ammoCollector: { ammoPerKill: 1 },
     coop: { reviveMs: 3000, reviveRadius: 90, reviveHealthFraction: 0.5, reviveInvulnerabilityMs: 3000 }
 });
 

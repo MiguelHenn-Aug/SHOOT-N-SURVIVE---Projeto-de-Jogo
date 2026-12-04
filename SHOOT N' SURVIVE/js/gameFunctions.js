@@ -214,7 +214,7 @@
         function fireBasicProjectiles(player, baseAngle, isDuplicateProjectile = false) {
             // A volley (including the CLONAGEM copy) never exceeds 5 projectiles
             const shotCount = Math.min(player.projectileCount, MAX_PROJECTILES_PER_VOLLEY);
-            if (!isDuplicateProjectile) {
+            if (!isDuplicateProjectile && !isImpulseFlightBoosted(player)) {
                 if (player.ammo <= 0) {
                     Sfx.play('dry_fire');
                     return false;
@@ -3394,6 +3394,12 @@
             playerWhoKilled.kills++;
             if (!enemy.isBoss) Sfx.playAt('enemy_die', enemy.x, enemy.y);
 
+            if (playerWhoKilled.legendaryAbilitiesLevels.ammo_collector > 0 && !playerWhoKilled.isDowned && playerWhoKilled.ammo < playerWhoKilled.maxAmmo) {
+                playerWhoKilled.ammo = Math.min(playerWhoKilled.maxAmmo, playerWhoKilled.ammo + BALANCE.ammoCollector.ammoPerKill);
+                Sfx.playAt('lg_ammo_collect', enemy.x, enemy.y);
+                updateUI();
+            }
+
             // Particles with the color of the projectile that eliminated it
             const particleColor = enemy.lastHitProjectileColor || 'rgba(100, 100, 100, 0.8)';
             for (let i = 0; i < 10; i++) { // Reduced particle count from 15 to 10
@@ -3529,29 +3535,9 @@
                 }
             }
             // Updated: 'automatic' to 'venom'
-            if (p1.legendaryAbilitiesLevels.venom > 0) {
-                const legendaryTextStyle = getAbilityTextStyle('venom');
-                abilitiesHTML_p1 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('venom')};"></div> ${getAbilityDisplayName('venom')}</div>`;
-            }
-            if (p1.legendaryAbilitiesLevels.ricochet_bullets > 0) {
-                const legendaryTextStyle = getAbilityTextStyle('ricochet_bullets');
-                abilitiesHTML_p1 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('ricochet_bullets')};"></div> ${getAbilityDisplayName('ricochet_bullets')}</div>`;
-            }
-            if (p1.legendaryAbilitiesLevels.speedy_trigger > 0) {
-                const legendaryTextStyle = getAbilityTextStyle('speedy_trigger');
-                abilitiesHTML_p1 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('speedy_trigger')};"></div> ${getAbilityDisplayName('speedy_trigger')}</div>`;
-            }
-            if (p1.legendaryAbilitiesLevels.potentializer > 0) {
-                const legendaryTextStyle = getAbilityTextStyle('potentializer');
-                abilitiesHTML_p1 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('potentializer')};"></div> ${getAbilityDisplayName('potentializer')}</div>`;
-            }
-            if (p1.legendaryAbilitiesLevels.bomb_shots > 0) {
-                const legendaryTextStyle = getAbilityTextStyle('bomb_shots');
-                abilitiesHTML_p1 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('bomb_shots')};"></div> ${getAbilityDisplayName('bomb_shots')}</div>`;
-            }
-            if (p1.legendaryAbilitiesLevels.clone_shots > 0) {
-                const legendaryTextStyle = getAbilityTextStyle('clone_shots');
-                abilitiesHTML_p1 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('clone_shots')};"></div> ${getAbilityDisplayName('clone_shots')}</div>`;
+            for (const legendary of LEGENDARY_ABILITIES) {
+                if (!(p1.legendaryAbilitiesLevels[legendary.id] > 0)) continue;
+                abilitiesHTML_p1 += `<div class="ability-item" style="${getAbilityTextStyle(legendary.id)}"><div class="ability-icon" style="background-color: ${getAbilityColor(legendary.id)};"></div> ${getAbilityDisplayName(legendary.id)}</div>`;
             }
 
             document.getElementById('p1-abilities').innerHTML = abilitiesHTML_p1 || '<div style="color: #aaa;">Nenhuma Habilidade</div>';
@@ -3587,29 +3573,9 @@
                     }
                 }
                 // Updated: 'automatic' to 'venom'
-                if (p2.legendaryAbilitiesLevels.venom > 0) {
-                    const legendaryTextStyle = getAbilityTextStyle('venom');
-                    abilitiesHTML_p2 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('venom')};"></div> ${getAbilityDisplayName('venom')}</div>`;
-                }
-                if (p2.legendaryAbilitiesLevels.ricochet_bullets > 0) {
-                    const legendaryTextStyle = getAbilityTextStyle('ricochet_bullets');
-                    abilitiesHTML_p2 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('ricochet_bullets')};"></div> ${getAbilityDisplayName('ricochet_bullets')}</div>`;
-                }
-                if (p2.legendaryAbilitiesLevels.speedy_trigger > 0) {
-                    const legendaryTextStyle = getAbilityTextStyle('speedy_trigger');
-                    abilitiesHTML_p2 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('speedy_trigger')};"></div> ${getAbilityDisplayName('speedy_trigger')}</div>`;
-                }
-                if (p2.legendaryAbilitiesLevels.potentializer > 0) {
-                    const legendaryTextStyle = getAbilityTextStyle('potentializer');
-                    abilitiesHTML_p2 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('potentializer')};"></div> ${getAbilityDisplayName('potentializer')}</div>`;
-                }
-                if (p2.legendaryAbilitiesLevels.bomb_shots > 0) {
-                    const legendaryTextStyle = getAbilityTextStyle('bomb_shots');
-                    abilitiesHTML_p2 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('bomb_shots')};"></div> ${getAbilityDisplayName('bomb_shots')}</div>`;
-                }
-                if (p2.legendaryAbilitiesLevels.clone_shots > 0) {
-                    const legendaryTextStyle = getAbilityTextStyle('clone_shots');
-                    abilitiesHTML_p2 += `<div class="ability-item" style="${legendaryTextStyle}"><div class="ability-icon" style="background-color: ${getAbilityColor('clone_shots')};"></div> ${getAbilityDisplayName('clone_shots')}</div>`;
+                for (const legendary of LEGENDARY_ABILITIES) {
+                    if (!(p2.legendaryAbilitiesLevels[legendary.id] > 0)) continue;
+                    abilitiesHTML_p2 += `<div class="ability-item" style="${getAbilityTextStyle(legendary.id)}"><div class="ability-icon" style="background-color: ${getAbilityColor(legendary.id)};"></div> ${getAbilityDisplayName(legendary.id)}</div>`;
                 }
                 document.getElementById('p2-abilities').innerHTML = abilitiesHTML_p2 || '<div style="color: #aaa;">Nenhuma Habilidade</div>';
             }
@@ -4112,6 +4078,28 @@
             });
         }
 
+        function hasGadgetUpgrade(player, id) {
+            return !!(player && player.gadgetUpgradesTaken && player.gadgetUpgradesTaken[id]);
+        }
+
+        // Melhorias da bugiganga equipada que o jogador ainda nao coletou
+        function getAvailableGadgetUpgrades(player) {
+            if (!player || !player.activeGadget) return [];
+            return (GADGET_UPGRADE_POOLS[player.activeGadget] || []).filter((option) => !hasGadgetUpgrade(player, option.id));
+        }
+
+        // Lendaria tem prioridade; sem melhoria de bugiganga restante, vale o menu comum
+        function getUpgradeMenuKind(player) {
+            if (player.level >= 10 && player.level % 10 === 0 && !hasAllLegendaryAbilities(player)) return 'legendary';
+            if (player.level % 12 === 0 && getAvailableGadgetUpgrades(player).length > 0) return 'gadget';
+            return 'normal';
+        }
+
+        // Voo do IMPULSO melhorado: atira mais rapido e sem gastar municao
+        function isImpulseFlightBoosted(player) {
+            return !!(player && player.gadgetState && player.gadgetState.impulseDashing && hasGadgetUpgrade(player, 'impulse_duration_bonus'));
+        }
+
         function pauseAllPlayersGadgetTimers() {
             if (!players || !players.length) return;
             const pauseTime = Date.now();
@@ -4152,8 +4140,9 @@
             let subtitleText = 'ESCOLHA SUA MELHORIA:';
 
             // Check if it's a legendary upgrade level (multiples of 10) and if there are still legendary abilities to unlock.
-            const isLegendaryMenu = player.level >= 10 && player.level % 10 === 0 && !hasAllLegendaryAbilities(player);
-            const isGadgetMenu = !isLegendaryMenu && player.level % 12 === 0 && player.activeGadget;
+            const menuKind = getUpgradeMenuKind(player);
+            const isLegendaryMenu = menuKind === 'legendary';
+            const isGadgetMenu = menuKind === 'gadget';
             if (isLegendaryMenu) {
                 subtitleText = 'ESCOLHA SUA MELHORIA LENDÁRIA:';
             } else if (isGadgetMenu) {
@@ -4188,7 +4177,7 @@
                 upgradesToShow = shuffledAvailableLegendaries.slice(0, Math.min(3, shuffledAvailableLegendaries.length));
             } else if (isGadgetMenu) {
                 const gadgetId = player.activeGadget;
-                const gadgetOptions = (GADGET_UPGRADE_POOLS[gadgetId] || []).map(option => ({
+                const gadgetOptions = getAvailableGadgetUpgrades(player).map(option => ({
                     type: 'gadget',
                     id: option.id,
                     name: option.name,
@@ -4401,7 +4390,7 @@
             };
 
             const legendaryColor = '#FFD700';
-            const legendaryList = ['venom','ricochet_bullets','speedy_trigger','potentializer','bomb_shots','clone_shots'];
+            const legendaryList = LEGENDARY_ABILITIES.map((legendary) => legendary.id);
             if (legendaryList.includes(abilityName)) return legendaryColor;
             return specialColors[abilityName] || specialColors.default;
         }
@@ -4641,14 +4630,16 @@
         function applyGadgetUpgrade(type, targetPlayer = upgradingPlayer) {
             if (!targetPlayer || !targetPlayer.activeGadget) return;
             const gadgetId = targetPlayer.activeGadget;
+            if (!getAvailableGadgetUpgrades(targetPlayer).some((option) => option.id === type)) return;
+            targetPlayer.gadgetUpgradesTaken[type] = true;
             const choices = targetPlayer.gadgetUpgradeChoices[gadgetId] || {};
 
             if (gadgetId === 'impulse') {
                 if (type === 'impulse_duration_bonus') {
-                    choices.durationMultiplier = (choices.durationMultiplier || 1) * 2;
+                    choices.durationMultiplier = BALANCE.impulse.upgradedDashMultiplier;
                 } else if (type === 'impulse_post_speed') {
-                    choices.postSpeedMultiplierBonus = (choices.postSpeedMultiplierBonus || 0) + 0.25;
-                    choices.postSpeedDurationBonusMs = (choices.postSpeedDurationBonusMs || 0) + 2000;
+                    choices.postSpeedMultiplierBonus = BALANCE.impulse.postSpeedBonus;
+                    choices.postSpeedDurationMs = BALANCE.impulse.postSpeedMs;
                 }
             } else if (gadgetId === 'repair') {
                 if (type === 'repair_instant_heal') {
@@ -4700,8 +4691,8 @@
             if (gadgetId === 'impulse') {
                 const durationMultiplier = (player.gadgetUpgradeChoices.impulse?.durationMultiplier) || 1;
                 const postSpeedBonus = (player.gadgetUpgradeChoices.impulse?.postSpeedMultiplierBonus) || 0;
-                const postSpeedDurationBonusMs = (player.gadgetUpgradeChoices.impulse?.postSpeedDurationBonusMs) || 0;
-                const impulseEffectDuration = Math.round(500 * durationMultiplier);
+                const postSpeedDurationMs = (player.gadgetUpgradeChoices.impulse?.postSpeedDurationMs) || 0;
+                const impulseEffectDuration = Math.round(BALANCE.impulse.dashMs * durationMultiplier);
 
                 player.gadgetState.impulseDashing = true;
                 player.gadgetState.immuneShieldActive = true;
@@ -4711,7 +4702,8 @@
                 player.gadgetState.impulseDashDistanceRemaining = 350; // Fixed dash management distance
                 player.gadgetState.impulseSpeedBoostActive = false;
                 player.gadgetState.impulseSpeedBoostMultiplier = 1 + postSpeedBonus;
-                player.gadgetState.impulseSpeedBoostEndTime = (postSpeedBonus > 0 || postSpeedDurationBonusMs > 0) ? now + 2000 + postSpeedDurationBonusMs : 0;
+                player.gadgetState.impulseSpeedBoostEndTime = 0;
+                player.gadgetState.impulsePostSpeedMs = postSpeedDurationMs;
 
                 const controls = player.controls || {};
                 let dashDx = 0;
@@ -4846,6 +4838,13 @@
                 description: '<br> O atirador ganha uma arma clonada que dispara na direção oposta, criando um segundo fluxo de tiros sem mudar o efeito das habilidades especiais.<br>',
                 maxLevel: 1 // Only one level
             },
+            {
+                id: 'ammo_collector',
+                name: 'COLETA DE MUNIÇÃO',
+                displayName: 'COLETA DE MUNIÇÃO',
+                description: '<br> Cada inimigo derrotado por você restaura 1 de munição, até o máximo.<br>',
+                maxLevel: 1 // Only one level
+            },
             // ...adicione ou mantenha outras habilidades lendárias aqui conforme seu game.js original
         ];
 
@@ -4939,7 +4938,13 @@
                 {
                     id: 'impulse_duration_bonus',
                     name: 'DURAÇÃO DO IMPULSO',
-                    description: '<br> Duplica a duração do IMPULSO.',
+                    description: '<br> O voo do IMPULSO fica 5x maior. Durante o voo, você atira 2x mais rápido e sem gastar munição.',
+                    color: '#00FFFF'
+                },
+                {
+                    id: 'impulse_steering',
+                    name: 'IMPULSO GUIADO',
+                    description: '<br> Durante o IMPULSO, as teclas de movimento corrigem um pouco a trajetória do voo.',
                     color: '#00FFFF'
                 },
                 {
@@ -5116,7 +5121,8 @@
                     resetSpeedyTriggerBonuses(player);
                 }
             }
-            const effectiveShotsPerSec = Math.min(10.0, baseShotsPerSec + bonus);
+            const flightMultiplier = isImpulseFlightBoosted(player) ? BALANCE.impulse.flightFireRateMultiplier : 1;
+            const effectiveShotsPerSec = Math.min(10.0, (baseShotsPerSec + bonus) * flightMultiplier);
             return Math.max(16, Math.floor(1000 / effectiveShotsPerSec));
         }
 
